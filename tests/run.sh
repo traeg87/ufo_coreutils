@@ -223,6 +223,63 @@ case "$(awk '{print $1}' duout)" in ''|*[!0-9]*) bad "du numeric" ;; *) ok ;; es
 "$BIN/who" -q > whoout; eq "who -q status" 0 $?
 "$BIN/who" > /dev/null; eq "who status" 0 $?
 
+
+# ---------------------------------------------------------------- gap closure checks
+eq "echo escape tab" "$(printf 'a\tb')" "$("$BIN/echo" 'a\tb')"
+eq "echo escape stop" "a" "$("$BIN/echo" 'a\cb')"
+eq "printf %b zero octal" "S" "$("$BIN/printf" '%b' '\0123')"
+eq "printf char constant" "65" "$("$BIN/printf" '%d' "'A")"
+printf '\n\nx\n' > nlblanks
+eq "nl -l group blank" "$(printf '     1\t')" "$("$BIN/nl" -ba -l 2 nlblanks | sed -n '2p')"
+printf 'A\n' > odtext
+case "$("$BIN/od" -a odtext)" in
+    *"   A"*" nl"*) ok ;;
+    *) bad "od -a" ;;
+esac
+eq "od -w line count" "3" "$(printf '1234567890' | "$BIN/od" -w8 -tx1 | "$BIN/wc" -l | tr -d ' ')"
+eq "pr -e" "a       b" "$("$BIN/printf" 'a\tb\n' | "$BIN/pr" -t -e)"
+eq "pr -i" "$(printf 'a\tb')" "$(printf 'a       b\n' | "$BIN/pr" -t -i)"
+eq "pr -n width/sep" "  1,x" "$(printf 'x\n' | "$BIN/pr" -t -n,3)"
+printf 'a/b\nc\n' > slashin
+rm -f xx*
+"$BIN/csplit" -s slashin '/a\/b/' > /dev/null
+eq "csplit escaped delim" "2" "$("$BIN/wc" -l < xx01 | tr -d ' ')"
+eq "csplit escaped delim line" "a/b" "$("$BIN/head" -n 1 xx01)"
+rm -f xx* px*
+printf '1\n2\n3\n4\n5\n6\n7\n' > csrc7
+"$BIN/csplit" -s -f px csrc7 2 '{2}' > /dev/null
+eq "csplit repeat count" "4" "$(ls px* | "$BIN/wc" -l | tr -d ' ')"
+eq "csplit repeat last" "7" "$("$BIN/tail" -n 1 px03)"
+printf 'a\nc\n' > m1
+printf 'b\nd\n' > m2
+eq "sort -m two files" "a
+b
+c
+d" "$("$BIN/sort" -m m1 m2)"
+printf 'a\nb\n' > m1
+printf 'b\nc\n' > m2
+eq "sort -m -u" "a
+b
+c" "$("$BIN/sort" -m -u m1 m2)"
+printf 'Hello, world!\n' > ddtext
+"$BIN/dd" if=ddtext bs=4096 conv=ebcdic 2>/dev/null | "$BIN/dd" bs=4096 conv=ascii 2>/dev/null > ddround
+sam "dd ebcdic/ascii roundtrip" ddtext ddround
+printf 'ab\ncd\n' | "$BIN/dd" cbs=4 conv=block 2>/dev/null > ddblk
+printf 'ab  cd  ' > ddblexp
+sam "dd conv=block" ddblexp ddblk
+"$BIN/dd" if=ddblk cbs=4 conv=unblock 2>/dev/null > ddunb
+printf 'ab\ncd\n' > ddunbexp
+sam "dd conv=unblock" ddunbexp ddunb
+"$BIN/df" -P . > dfp
+eq "df -P header" "1" "$(grep -c 'Mounted on' dfp)"
+"$BIN/df" -t . > dft
+eq "df -t total column" "1" "$(grep -c 'Total' dft)"
+printf 'a\n' | "$BIN/timeout" 2 "$BIN/tail" -f > tailpipe
+eq "tail -f pipe exits" "a" "$(cat tailpipe)"
+mkdir coldir && : > coldir/a && : > coldir/b && : > coldir/c && : > coldir/d && : > coldir/e && : > coldir/f
+eq "ls -C columns" "1" "$(COLUMNS=20 "$BIN/ls" -C coldir | "$BIN/wc" -l | tr -d ' ')"
+"$BIN/who" -b > /dev/null; eq "who -b status" 0 $?
+
 # ---------------------------------------------------------------- summary
 printf 'passed: %d, failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

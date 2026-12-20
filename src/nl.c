@@ -67,8 +67,8 @@ static void print_number(long long num, int width, const char *sep, int fmt)
 static void print_blank(int width, const char *sep)
 {
     int i;
-    for (i = 0; i < width; i++) putchar(' ');
-    fputs(sep, stdout);
+    int n = width + (int)strlen(sep);
+    for (i = 0; i < n; i++) putchar(' ');
 }
 
 int main(int argc, char **argv)
@@ -167,22 +167,15 @@ int main(int argc, char **argv)
         }
         {
             struct nltype *t = section == 0 ? &header : (section == 1 ? &body : &footer);
-            if (section == 1 && line[0] == '\0') {
+            if (section == 1 && line[0] == '\0' && t->type == T_ALL && join_blank > 1) {
                 blank_run++;
-                if (join_blank > 1 && blank_run >= join_blank) {
-                    blank_run = 0;
-                    if (!should_number(t, line)) {
-                        print_blank(width, sep);
-                        fputs(line, stdout);
-                        if (had_nl) putchar('\n');
-                        continue;
-                    }
-                } else if (join_blank > 1) {
+                if (blank_run < join_blank) {
                     print_blank(width, sep);
                     fputs(line, stdout);
                     if (had_nl) putchar('\n');
                     continue;
                 }
+                blank_run = 0;
             } else {
                 blank_run = 0;
             }

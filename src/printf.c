@@ -37,7 +37,7 @@ static void out_ch(char c)
  * Handle a backslash escape. *pp points at the character after the backslash.
  * Appends to b. Returns 1 if \c stopped output (only when allow_c).
  */
-static int do_escape(const char **pp, struct buf *b, int allow_c)
+static int do_escape(const char **pp, struct buf *b, int allow_c, int is_b)
 {
     const char *p = *pp;
     char c = *p++;
@@ -65,7 +65,8 @@ static int do_escape(const char **pp, struct buf *b, int allow_c)
         if (c >= '0' && c <= '7') {
             int v = c - '0';
             int k = 0;
-            while (k < 2 && *p >= '0' && *p <= '7') {
+            int maxmore = (is_b && c == '0') ? 3 : 2;
+            while (k < maxmore && *p >= '0' && *p <= '7') {
                 v = v * 8 + (*p - '0');
                 p++;
                 k++;
@@ -87,6 +88,7 @@ static int parse_ll_arg(const char *s, long long *v)
     char *end;
     long long x;
     if (!s) { *v = 0; return 0; }
+    if (s[0] == '\'' || s[0] == '"') { *v = s[1] ? (long long)(unsigned char)s[1] : 0; return 0; }
     errno = 0;
     x = strtoll(s, &end, 0);
     if (end == s || *end != '\0') return -1;
@@ -99,6 +101,7 @@ static int parse_ull_arg(const char *s, unsigned long long *v)
     char *end;
     unsigned long long x;
     if (!s) { *v = 0; return 0; }
+    if (s[0] == '\'' || s[0] == '"') { *v = s[1] ? (unsigned long long)(unsigned char)s[1] : 0; return 0; }
     errno = 0;
     x = strtoull(s, &end, 0);
     if (end == s || *end != '\0') return -1;
@@ -111,6 +114,7 @@ static int parse_float_arg(const char *s, long double *v)
     char *end;
     long double x;
     if (!s) { *v = 0; return 0; }
+    if (s[0] == '\'' || s[0] == '"') { *v = s[1] ? (long double)(unsigned char)s[1] : 0; return 0; }
     errno = 0;
     x = strtold(s, &end);
     if (end == s || *end != '\0') return -1;
@@ -200,7 +204,7 @@ int main(int argc, char **argv)
             if (*p == '\\') {
                 const char *q = p + 1;
                 scratch.len = 0;
-                do_escape(&q, &scratch, 0);
+                do_escape(&q, &scratch, 0, 0);
                 out_mem(scratch.data, scratch.len);
                 p = q;
                 continue;
@@ -346,7 +350,7 @@ int main(int argc, char **argv)
                             while (*q) {
                                 if (*q == '\\') {
                                     q++;
-                                    if (do_escape(&q, &scratch, 1)) {
+                                    if (do_escape(&q, &scratch, 1, 1)) {
                                         stop_here = 1;
                                         break;
                                     }

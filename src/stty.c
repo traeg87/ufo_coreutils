@@ -55,7 +55,12 @@ static const struct cc_opt ccs[] = {
 #ifdef VRPRNT
     { "rprnt", VRPRNT },
 #endif
-    { "werase", VWERASE }, { "lnext", VLNEXT },
+#ifdef VWERASE
+    { "werase", VWERASE },
+#endif
+#ifdef VLNEXT
+    { "lnext", VLNEXT },
+#endif
 #ifdef VDISCARD
     { "discard", VDISCARD },
 #endif
@@ -201,6 +206,90 @@ static int apply_token(char **toks, int ntoks, int *pos, struct termios *t, int 
     int i;
     if (tok[0] == '-') { neg = 1; name = tok + 1; }
     if (neg && *name == '\0') return -1;
+    if (!neg && strcmp(name, "sane") == 0) {
+        t->c_iflag = BRKINT | ICRNL | IXON;
+#ifdef IMAXBEL
+        t->c_iflag |= IMAXBEL;
+#endif
+        t->c_oflag = OPOST | ONLCR;
+        t->c_lflag = ISIG | ICANON | IEXTEN | ECHO | ECHOE | ECHOK | ECHONL;
+#ifdef ECHOCTL
+        t->c_lflag |= ECHOCTL;
+#endif
+#ifdef ECHOKE
+        t->c_lflag |= ECHOKE;
+#endif
+        t->c_cflag &= (tcflag_t)~(PARENB | PARODD | CSTOPB | CSIZE);
+        t->c_cflag |= CS8 | CREAD;
+        t->c_cc[VINTR] = 0x03; t->c_cc[VQUIT] = 0x1c;
+        t->c_cc[VERASE] = 0x7f; t->c_cc[VKILL] = 0x15;
+        t->c_cc[VEOF] = 0x04; t->c_cc[VEOL] = (cc_t)_POSIX_VDISABLE;
+        t->c_cc[VSTART] = 0x11; t->c_cc[VSTOP] = 0x13;
+        t->c_cc[VSUSP] = 0x1a;
+#ifdef VWERASE
+        t->c_cc[VWERASE] = 0x17;
+#endif
+#ifdef VLNEXT
+        t->c_cc[VLNEXT] = 0x16;
+#endif
+#ifdef VREPRINT
+        t->c_cc[VREPRINT] = 0x12;
+#endif
+#ifdef VDISCARD
+        t->c_cc[VDISCARD] = 0x0f;
+#endif
+#ifdef VEOL2
+        t->c_cc[VEOL2] = (cc_t)_POSIX_VDISABLE;
+#endif
+        t->c_cc[VMIN] = 1; t->c_cc[VTIME] = 0;
+        *changed = 1;
+        return 0;
+    }
+    if (strcmp(name, "raw") == 0 || strcmp(name, "cooked") == 0) {
+        int raw = (strcmp(name, "raw") == 0) != neg;
+        if (raw) {
+            t->c_iflag &= (tcflag_t)~(IGNBRK | BRKINT | IGNPAR | PARMRK | INPCK |
+                                      ISTRIP | INLCR | IGNCR | ICRNL | IXON | IXOFF);
+#ifdef IXANY
+            t->c_iflag &= (tcflag_t)~IXANY;
+#endif
+#ifdef IMAXBEL
+            t->c_iflag &= (tcflag_t)~IMAXBEL;
+#endif
+            t->c_oflag &= (tcflag_t)~OPOST;
+            t->c_lflag &= (tcflag_t)~(ISIG | ICANON | ECHO | ECHOE | ECHOK |
+                                      ECHONL | IEXTEN);
+            t->c_cc[VMIN] = 1;
+            t->c_cc[VTIME] = 0;
+        } else {
+            t->c_iflag |= BRKINT | ICRNL | IXON;
+            t->c_oflag |= OPOST | ONLCR;
+            t->c_lflag |= ISIG | ICANON | ECHO | ECHOE | ECHOK | IEXTEN;
+        }
+        *changed = 1;
+        return 0;
+    }
+    if (strcmp(name, "evenp") == 0 || strcmp(name, "oddp") == 0 ||
+        strcmp(name, "parity") == 0) {
+        if (neg) {
+            t->c_cflag &= (tcflag_t)~(PARENB | PARODD | CSIZE);
+            t->c_cflag |= CS8;
+        } else {
+            t->c_cflag |= PARENB;
+            if (strcmp(name, "oddp") == 0) t->c_cflag |= PARODD;
+            else t->c_cflag &= (tcflag_t)~PARODD;
+            t->c_cflag &= (tcflag_t)~CSIZE;
+            t->c_cflag |= CS7;
+        }
+        *changed = 1;
+        return 0;
+    }
+    if (!neg && strcmp(name, "ek") == 0) {
+        t->c_cc[VERASE] = 0x7f;
+        t->c_cc[VKILL] = 0x15;
+        *changed = 1;
+        return 0;
+    }
     if (strcmp(name, "cs5") == 0 || strcmp(name, "cs6") == 0 ||
         strcmp(name, "cs7") == 0 || strcmp(name, "cs8") == 0) {
         if (neg) return -1;

@@ -198,14 +198,14 @@ static int open_next(struct reader *r)
     return -1;
 }
 
-static size_t read_block(struct reader *r, unsigned char *buf)
+static size_t read_block(struct reader *r, unsigned char *buf, size_t bsize)
 {
     size_t got = 0;
-    while (got < 16) {
+    while (got < bsize) {
         ssize_t n;
         if (r->limit == 0) break;
         if (r->fd < 0 && open_next(r) != 0) break;
-        n = read(r->fd, buf + got, 16 - got);
+        n = read(r->fd, buf + got, bsize - got);
         if (n < 0) {
             if (errno == EINTR) continue;
             cu_error(0, errno, "read error");
@@ -228,14 +228,15 @@ int main(int argc, char **argv)
 {
     int opt;
     unsigned long long skip = 0, limit = (unsigned long long)-1;
+    size_t bsize = 16;
     struct reader r;
-    unsigned char block[16], prev[16];
+    unsigned char *block, *prev;
     size_t prevlen = 0, blen;
     unsigned long long total = 0;
     int starred = 0;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "A:j:N:t:vbcdosx")) != -1) {
+    while ((opt = getopt(argc, argv, "A:j:N:t:w:vaibcdosxf")) != -1) {
         switch (opt) {
         case 'A':
             if (strlen(optarg) != 1 || !strchr("doxn", optarg[0])) {
@@ -253,13 +254,28 @@ int main(int argc, char **argv)
         case 't':
             if (parse_type_string(optarg) != 0) { cu_error(2, 0, "invalid type string '%s'", optarg); return 2; }
             break;
+        case 'w': {
+            char *ep;
+            long v;
+            errno = 0;
+            v = strtol(optarg, &ep, 10);
+            if (errno || ep == optarg || *ep != '\0' || v < 1 || v > 65536) {
+                cu_error(2, 0, "invalid width '%s'", optarg);
+                return 2;
+            }
+            bsize = (size_t)v;
+            break;
+        }
         case 'v': verbose_flag = 1; break;
+        case 'a': add_type('a', 1); break;
         case 'b': add_type('o', 1); break;
         case 'c': add_type('c', 1); break;
         case 'd': add_type('u', 2); break;
         case 'o': add_type('o', 2); break;
         case 's': add_type('d', 2); break;
         case 'x': add_type('x', 2); break;
+        case 'i': add_type('d', 2); break;
+        case 'f': add_type('f', 4); break;
         default: return 2;
         }
     }
@@ -272,6 +288,8 @@ int main(int argc, char **argv)
         r.files = &argv[optind];
         r.nfiles = argc - optind;
     }
+    block = cu_xmalloc(bsize);
+    prev = cu_xmalloc(bsize);
     r.idx = 0;
     r.fd = -1;
     r.skip = skip;
@@ -279,8 +297,8 @@ int main(int argc, char **argv)
 
     /* Skip bytes across input files. */
     while (r.skip > 0) {
-        unsigned char tmp[16];
-        size_t want = r.skip < 16 ? (size_t)r.skip : 16;
+        unsigned char *tmp = block;
+        size_t want = r.skip < bsize ? (size_t)r.skip : bsize;
         ssize_t nread;
         if (r.fd < 0 && open_next(&r) != 0) break;
         nread = read(r.fd, tmp, want);
@@ -296,7 +314,7 @@ int main(int argc, char **argv)
 
     for (;;) {
         int t;
-        blen = read_block(&r, block);
+        blen = read_block(&r, block, bsize);
         if (blen == 0) break;
         if (!verbose_flag && prevlen == blen && memcmp(prev, block, blen) == 0) {
             if (!starred) { fputs("*\n", stdout); starred = 1; }
@@ -327,5 +345,7 @@ int main(int argc, char **argv)
         putchar('\n');
     }
     if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+    free(block);
+    free(prev);
     return status;
 }

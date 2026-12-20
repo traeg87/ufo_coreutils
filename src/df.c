@@ -7,7 +7,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-static int kflag, status;
+static int kflag, portable, traditional, status;
 static unsigned long long unit = 512;
 
 struct mnt {
@@ -85,7 +85,7 @@ static unsigned long long scale_blocks(unsigned long long blocks, unsigned long 
 static void print_fs(const char *name, const char *mount)
 {
     struct statvfs vfs;
-    unsigned long long fr, total, used, avail;
+    unsigned long long fr, total, used, avail, free_inodes;
     long double pct;
     char capbuf[32];
 
@@ -98,6 +98,7 @@ static void print_fs(const char *name, const char *mount)
     total = scale_blocks((unsigned long long)vfs.f_blocks, fr);
     used = scale_blocks((unsigned long long)(vfs.f_blocks - vfs.f_bfree), fr);
     avail = scale_blocks((unsigned long long)vfs.f_bavail, fr);
+    free_inodes = (unsigned long long)vfs.f_ffree;
     if (used + avail == 0) {
         snprintf(capbuf, sizeof capbuf, "-");
     } else {
@@ -108,7 +109,27 @@ static void print_fs(const char *name, const char *mount)
             snprintf(capbuf, sizeof capbuf, "%llu%%", p);
         }
     }
-    printf("%s %llu %llu %llu %s %s\n", name, total, used, avail, capbuf, mount);
+    if (portable) {
+        /* POSIX -P format: one line per file system. */
+        printf("%s %llu %llu %llu %s %s\n", name, total, used, avail, capbuf, mount);
+    } else if (traditional) {
+        printf("%s %llu %llu %llu %llu %s %llu %s\n",
+               name, total, used, avail, total, capbuf, free_inodes, mount);
+    } else {
+        printf("%s %llu %llu %s %llu %s\n",
+               name, used, avail, capbuf, free_inodes, mount);
+    }
+}
+
+static void print_header(void)
+{
+    const char *label = kflag ? "1024-blocks" : "512-blocks";
+    if (portable)
+        printf("Filesystem %s Used Available Capacity Mounted on\n", label);
+    else if (traditional)
+        printf("Filesystem %s Used Available Total Capacity Free-inodes Mounted on\n", label);
+    else
+        printf("Filesystem %s Used Available Capacity Free-inodes Mounted on\n", label);
 }
 
 int main(int argc, char **argv)
@@ -121,8 +142,8 @@ int main(int argc, char **argv)
     while ((opt = getopt(argc, argv, "kPt")) != -1) {
         switch (opt) {
         case 'k': kflag = 1; break;
-        case 'P': break;
-        case 't': break;
+        case 'P': portable = 1; break;
+        case 't': traditional = 1; break;
         default: return 2;
         }
     }
@@ -134,8 +155,7 @@ int main(int argc, char **argv)
             cu_error(1, 0, "cannot read mount table");
             return 1;
         }
-        printf("Filesystem %s Used Available Capacity Mounted on\n",
-               kflag ? "1024-blocks" : "512-blocks");
+        print_header();
         for (a = 0; a < nmnts; a++) {
             int dup = 0;
             for (b = 0; b < a; b++)
@@ -149,10 +169,7 @@ int main(int argc, char **argv)
             print_fs(mnts[a].src, mnts[a].dir);
         }
     } else {
-        if (mnts) {
-            printf("Filesystem %s Used Available Capacity Mounted on\n",
-                   kflag ? "1024-blocks" : "512-blocks");
-        }
+        print_header();
         for (i = optind; i < argc; i++) {
             struct stat st;
             if (stat(argv[i], &st) != 0) {

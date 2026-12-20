@@ -1,7 +1,6 @@
 #include "cu.h"
 
 #include <errno.h>
-#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -25,7 +24,7 @@ int main(int argc, char **argv)
 
         errno = 0;
         v = strtold(argv[i], &end);
-        if (errno || end == argv[i] || *end != '\0' || !(v >= 0) || !isfinite((double)v)) {
+        if (errno || end == argv[i] || *end != '\0' || !(v >= 0) || v > 1e15L) {
             cu_error(0, 0, "invalid time interval '%s'", argv[i]);
             return 1;
         }

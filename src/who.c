@@ -9,11 +9,24 @@
 #include <unistd.h>
 #include <utmpx.h>
 
+/* Some libcs hide the less common utmpx type constants under strict POSIX
+ * feature macros; the numeric values are the traditional ones. */
+#ifndef RUN_LVL
+#define RUN_LVL 1
+#endif
+#ifndef NEW_TIME
+#define NEW_TIME 3
+#endif
+#ifndef OLD_TIME
+#define OLD_TIME 4
+#endif
+
 #if defined(__GLIBC__) || defined(__linux__)
 extern int utmpxname(const char *);
 #endif
 
 static int opt_m, opt_T, opt_u, opt_q, opt_H;
+static int opt_boot, opt_dead, opt_login, opt_proc, opt_run, opt_time, opt_all;
 static int status;
 
 static void copy_field(char *dst, size_t cap, const char *src, size_t srclen)
@@ -67,16 +80,20 @@ static void print_header(void)
     printf(" COMMENT\n");
 }
 
+static void format_time(time_t t, char *buf, size_t cap)
+{
+    struct tm *tm = localtime(&t);
+    if (tm) strftime(buf, cap, "%Y-%m-%d %H:%M", tm);
+    else snprintf(buf, cap, "?");
+}
+
 static void print_user(const struct utmpx *u)
 {
     char tbuf[64];
-    time_t t = (time_t)u->ut_tv.tv_sec;
-    struct tm *tm = localtime(&t);
     char line[256], user[256];
     copy_field(line, sizeof line, u->ut_line, sizeof u->ut_line);
     copy_field(user, sizeof user, u->ut_user, sizeof u->ut_user);
-    if (tm) strftime(tbuf, sizeof tbuf, "%Y-%m-%d %H:%M", tm);
-    else strcpy(tbuf, "?");
+    format_time((time_t)u->ut_tv.tv_sec, tbuf, sizeof tbuf);
     printf("%-8s ", user);
     if (opt_T) printf("%c ", tty_state(line));
     printf("%-12s %-16s", line, tbuf);
@@ -85,12 +102,46 @@ static void print_user(const struct utmpx *u)
         idle_string(line, ibuf, sizeof ibuf);
         printf(" %-6s %-8ld", ibuf, (long)u->ut_pid);
     }
+    if (opt_dead && u->ut_type == DEAD_PROCESS) {
+#if defined(__GLIBC__)
+        printf(" %d/%d", (int)u->ut_exit.__e_termination,
+               (int)u->ut_exit.__e_exit);
+#else
+        printf(" %d/%d", (int)u->ut_exit.e_termination,
+               (int)u->ut_exit.e_exit);
+#endif
+    }
     if (u->ut_host[0] != '\0') {
         char host[256];
         copy_field(host, sizeof host, u->ut_host, sizeof u->ut_host);
         printf(" (%s)", host);
     }
     putchar('\n');
+}
+
+/* Print a BOOT_TIME/RUN_LVL/etc. style entry. */
+static void print_record(const char *name, const char *line, const struct utmpx *u)
+{
+    char tbuf[64];
+    format_time((time_t)u->ut_tv.tv_sec, tbuf, sizeof tbuf);
+    printf("%-8s ", name);
+    if (opt_T) printf("%c ", '?');
+    printf("%-12s %-16s", line, tbuf);
+    if (opt_u) printf(" %-6s %-8s", "", "");
+    putchar('\n');
+}
+
+static int want_type(short type)
+{
+    int any_special = opt_boot || opt_dead || opt_login || opt_proc || opt_run || opt_time;
+    if (opt_boot && type == BOOT_TIME) return 1;
+    if (opt_dead && type == DEAD_PROCESS) return 1;
+    if (opt_login && type == LOGIN_PROCESS) return 1;
+    if (opt_proc && type == INIT_PROCESS) return 1;
+    if (opt_run && type == RUN_LVL) return 1;
+    if (opt_time && (type == NEW_TIME || type == OLD_TIME)) return 1;
+    if (type == USER_PROCESS) return !any_special || opt_all;
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -101,13 +152,26 @@ int main(int argc, char **argv)
     int have_tty = 0;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "mTuqH")) != -1) {
+    while ((opt = getopt(argc, argv, "abdHlmpqrsTtuv")) != -1) {
         switch (opt) {
-        case 'm': opt_m = 1; break;
-        case 'T': opt_T = 1; break;
-        case 'u': opt_u = 1; break;
-        case 'q': opt_q = 1; break;
+        case 'a':
+            opt_boot = opt_dead = opt_login = opt_proc = opt_run = 1;
+            opt_time = opt_T = opt_u = 1;
+            opt_all = 1;
+            break;
+        case 'b': opt_boot = 1; break;
+        case 'd': opt_dead = 1; break;
         case 'H': opt_H = 1; break;
+        case 'l': opt_login = 1; break;
+        case 'm': opt_m = 1; break;
+        case 'p': opt_proc = 1; break;
+        case 'q': opt_q = 1; break;
+        case 'r': opt_run = 1; break;
+        case 's': break;
+        case 'T': opt_T = 1; break;
+        case 't': opt_time = 1; break;
+        case 'u': opt_u = 1; break;
+        case 'v': break;
         default: return 1;
         }
     }
@@ -117,7 +181,7 @@ int main(int argc, char **argv)
     } else if (argc - optind == 1) {
         file = argv[optind];
     } else if (argc - optind > 0) {
-        cu_error(1, 0, "usage: who [-mTuqH] [file]");
+        cu_error(1, 0, "usage: who [-abdHlmpqrsTtuv] [file]");
         return 1;
     }
     if (opt_m) {
@@ -165,10 +229,29 @@ int main(int argc, char **argv)
         struct utmpx *u;
         while ((u = getutxent()) != NULL) {
             char line[256];
-            if (u->ut_type != USER_PROCESS) continue;
             copy_field(line, sizeof line, u->ut_line, sizeof u->ut_line);
             if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) continue;
-            print_user(u);
+            if (!want_type(u->ut_type)) continue;
+            if (u->ut_type == USER_PROCESS) {
+                print_user(u);
+            } else if (u->ut_type == BOOT_TIME) {
+                print_record("system", "boot", u);
+            } else if (u->ut_type == DEAD_PROCESS) {
+                print_user(u);
+            } else if (u->ut_type == LOGIN_PROCESS) {
+                print_record("LOGIN", "login", u);
+            } else if (u->ut_type == INIT_PROCESS) {
+                print_record("INIT", "proc", u);
+            } else if (u->ut_type == RUN_LVL) {
+                char rl[16];
+                size_t k;
+                for (k = 0; k < sizeof u->ut_id && u->ut_id[k]; k++) rl[k] = u->ut_id[k];
+                rl[k] = '\0';
+                if (k == 0) snprintf(rl, sizeof rl, "%s", "?");
+                print_record("run-level", rl, u);
+            } else if (u->ut_type == NEW_TIME || u->ut_type == OLD_TIME) {
+                print_record("clock", "change", u);
+            }
         }
     }
     endutxent();

@@ -101,9 +101,15 @@ static int parse_spec(const char *arg, struct spec *sp)
     memset(sp, 0, sizeof *sp);
     if (arg[0] == '/' || arg[0] == '%') {
         char delim = arg[0];
-        const char *end = strrchr(arg + 1, delim);
+        const char *q = arg + 1;
+        const char *end = NULL;
         char *pat;
         const char *off;
+        while (*q) {
+            if (*q == '\\' && q[1]) { q += 2; continue; }
+            if (*q == delim) { end = q; break; }
+            q++;
+        }
         if (!end) {
             cu_error(0, 0, "invalid pattern '%s'", arg);
             return -1;
@@ -126,6 +132,10 @@ static int parse_spec(const char *arg, struct spec *sp)
             sp->offset = strtoll(off, &ep, 10);
             if (errno || *ep) {
                 cu_error(0, 0, "invalid offset '%s'", off);
+                regfree(&sp->re);
+                sp->has_re = 0;
+                free(sp->pattern);
+                sp->pattern = NULL;
                 return -1;
             }
         }
@@ -213,14 +223,7 @@ int main(int argc, char **argv)
             cleanup();
             return 1;
         }
-        /* Allow attached {n} at the end of arg (e.g. "10{2}") or as next operand. */
-        {
-            char *brace = strchr(arg, '{');
-            if (sp.type == SPEC_LINE) {
-                if (!brace) brace = strchr(arg, '{');
-            }
-            (void)brace;
-        }
+        /* The repeat count is a separate operand, e.g. "10 {2}". */
         if (optind < argc && argv[optind][0] == '{') {
             rep = argv[optind];
         }

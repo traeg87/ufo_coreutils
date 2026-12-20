@@ -301,6 +301,98 @@ static int qcmp(const void *a, const void *b)
     return line_compare(sa, sb);
 }
 
+
+struct merge_src {
+    FILE *fp;
+    char *line;
+    size_t cap;
+    int active;
+};
+
+static int read_next_line(struct merge_src *m)
+{
+    ssize_t len = getline(&m->line, &m->cap, m->fp);
+    if (len < 0) {
+        if (ferror(m->fp)) {
+            cu_error(0, errno, "read error");
+            return -1;
+        }
+        m->active = 0;
+        return 0;
+    }
+    if (len > 0 && m->line[len - 1] == '\n') m->line[--len] = '\0';
+    m->active = 1;
+    return 0;
+}
+
+/* Streaming k-way merge for -m. Returns 0 on success, 2 on I/O error. */
+static int merge_streams(int nfiles, char **files, const char *opath)
+{
+    struct merge_src *src = cu_xcalloc((size_t)(nfiles > 0 ? nfiles : 1), sizeof *src);
+    int n = 0, i, rc = 0;
+    FILE *out = stdout;
+    int is_stdout = 1;
+    char *prev = NULL;
+
+    if (nfiles == 0) {
+        src[0].fp = stdin;
+        n = 1;
+    } else {
+        for (i = 0; i < nfiles; i++) {
+            if (strcmp(files[i], "-") == 0) src[n].fp = stdin;
+            else {
+                src[n].fp = fopen(files[i], "r");
+                if (!src[n].fp) { cu_error(0, errno, "%s", files[i]); rc = 2; continue; }
+            }
+            n++;
+        }
+    }
+    for (i = 0; i < n; i++) {
+        if (read_next_line(&src[i]) != 0) { rc = 2; break; }
+    }
+    if (rc == 0 && opath && strcmp(opath, "-") != 0) {
+        out = fopen(opath, "w");
+        if (!out) { cu_error(2, errno, "%s", opath); rc = 2; }
+        else is_stdout = 0;
+    }
+    while (rc == 0) {
+        int best = -1;
+        for (i = 0; i < n; i++) {
+            if (!src[i].active) continue;
+            if (best < 0 || line_compare(src[i].line, src[best].line) < 0)
+                best = i;
+        }
+        if (best < 0) break;
+        if (unique_flag && prev && whole_line_compare_keyonly(prev, src[best].line) == 0) {
+            /* duplicate key: skip */
+        } else {
+            if (fputs(src[best].line, out) == EOF || fputc('\n', out) == EOF) {
+                cu_error(0, errno, "write error");
+                rc = 2;
+                break;
+            }
+            if (unique_flag) {
+                free(prev);
+                prev = cu_xstrdup(src[best].line);
+            }
+        }
+        if (read_next_line(&src[best]) != 0) { rc = 2; break; }
+    }
+    free(prev);
+    for (i = 0; i < n; i++) {
+        free(src[i].line);
+        if (src[i].fp && src[i].fp != stdin) fclose(src[i].fp);
+    }
+    free(src);
+    if (is_stdout) {
+        if (fflush(stdout) != 0 && rc == 0) { cu_error(0, errno, "write error"); rc = 2; }
+    } else if (out && fclose(out) != 0 && rc == 0) {
+        cu_error(0, errno, "%s", opath);
+        rc = 2;
+    }
+    return rc;
+}
+
 int main(int argc, char **argv)
 {
     int opt, status = 0, i;
@@ -333,7 +425,6 @@ int main(int argc, char **argv)
         default: return 2;
         }
     }
-    (void)merge_flag;
     if (check_flag && (out_path || argc - optind > 1)) {
         if (argc - optind > 1 || out_path) {
             cu_error(2, 0, "-c/-C does not accept -o or multiple files");
@@ -351,6 +442,21 @@ int main(int argc, char **argv)
         }
     }
     nfiles = argc - optind;
+    if (merge_flag && !check_flag) {
+        int can_stream = 1;
+        if (out_path && strcmp(out_path, "-") != 0) {
+            for (i = optind; i < argc; i++) {
+                if (strcmp(argv[i], out_path) == 0) { can_stream = 0; break; }
+            }
+        }
+        if (can_stream) {
+            int rc = merge_streams(nfiles, argv + optind, out_path);
+            for (i = 0; i < (int)nspecs; i++) free(key_specs[i]);
+            free(key_specs);
+            free(keys);
+            return rc;
+        }
+    }
     if (check_flag) {
         const char *path = nfiles > 0 ? argv[optind] : NULL;
         if (read_lines(path, &lines) != 0) return 2;

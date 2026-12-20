@@ -12,13 +12,71 @@ struct linebuf {
     size_t n, cap;
 };
 
+static int expand_on, intab_on;
+static char expand_char = '\t', intab_char = '\t';
+static int expand_gap = 8, intab_gap = 8;
+
+/* Transform a line according to -e (expand tabs) and -i (compress spaces). */
+static char *transform_line(const char *s, size_t len)
+{
+    char *out = cu_xmalloc(len * 8 + 8);
+    size_t w = 0, i;
+    if (expand_on) {
+        size_t col = 0;
+        for (i = 0; i < len; i++) {
+            if (s[i] == expand_char) {
+                size_t next = (col / (size_t)expand_gap + 1) * (size_t)expand_gap;
+                while (col < next) { out[w++] = ' '; col++; }
+            } else {
+                out[w++] = s[i];
+                col++;
+            }
+        }
+    } else {
+        memcpy(out, s, len);
+        w = len;
+    }
+    if (intab_on) {
+        char *tmp = out;
+        size_t r = 0, o = 0, col = 0, n = w;
+        out = cu_xmalloc(n * 2 + 8);
+        while (r < n) {
+            if (tmp[r] == ' ') {
+                size_t run = 0;
+                while (r + run < n && tmp[r + run] == ' ') run++;
+                while (run > 0) {
+                    size_t next = (col / (size_t)intab_gap + 1) * (size_t)intab_gap;
+                    size_t need = next - col;
+                    if (need <= run) {
+                        out[o++] = intab_char;
+                        run -= need;
+                        col += need;
+                    } else {
+                        out[o++] = ' ';
+                        run--;
+                        col++;
+                    }
+                }
+                r += 0; /* consumed below */
+            } else {
+                out[o++] = tmp[r++];
+                col++;
+                continue;
+            }
+            while (r < n && tmp[r] == ' ') r++;
+        }
+        w = o;
+        free(tmp);
+    }
+    out[w] = '\0';
+    return out;
+}
+
 static void lb_add(struct linebuf *lb, const char *s, size_t len)
 {
     char *p;
     while (len > 0 && (s[len - 1] == '\n' || s[len - 1] == '\r')) len--;
-    p = cu_xmalloc(len + 1);
-    memcpy(p, s, len);
-    p[len] = '\0';
+    p = transform_line(s, len);
     if (lb->n == lb->cap) {
         lb->cap = lb->cap ? lb->cap * 2 : 128;
         lb->lines = cu_xrealloc(lb->lines, lb->cap * sizeof *lb->lines);
@@ -41,6 +99,7 @@ int main(int argc, char **argv)
     int i;
     int across = 0, double_space = 0, form_feed = 0, no_header = 0, merge = 0;
     int numbering = 0, col_sep_mode = 0, ignore_open = 0;
+    int num_width = 5;
     char num_sep = '\t', col_sep = '\t';
     long lines_per_page = 66, width = 72;
     long offset = 0;
@@ -105,9 +164,19 @@ int main(int argc, char **argv)
                 }
                 case 'n':
                     numbering = 1;
-                    if (*p) { num_sep = *p++; }
-                    else num_sep = '\t';
-                    p += strlen(p);
+                    num_sep = '\t';
+                    num_width = 5;
+                    if (*p && !isdigit((unsigned char)*p)) num_sep = *p++;
+                    if (*p && isdigit((unsigned char)*p)) {
+                        char *ep;
+                        long v = strtol(p, &ep, 10);
+                        if (*ep != '\0' || v < 1 || v > 100) {
+                            cu_error(2, 0, "invalid number width '%s'", p);
+                            return 2;
+                        }
+                        num_width = (int)v;
+                        p = ep;
+                    }
                     break;
                 case 's':
                     col_sep_mode = 1;
@@ -115,9 +184,25 @@ int main(int argc, char **argv)
                     else col_sep = '\t';
                     p += strlen(p);
                     break;
-                case 'e': case 'i':
-                    if (*p) p += strlen(p);
+                case 'e': case 'i': {
+                    char *ch = (c == 'e') ? &expand_char : &intab_char;
+                    int *gap = (c == 'e') ? &expand_gap : &intab_gap;
+                    if (c == 'e') expand_on = 1; else intab_on = 1;
+                    if (*p && !isdigit((unsigned char)*p)) {
+                        *ch = *p++;
+                    }
+                    if (*p && isdigit((unsigned char)*p)) {
+                        char *ep;
+                        long v = strtol(p, &ep, 10);
+                        if (*ep != '\0' || v < 1) {
+                            cu_error(2, 0, "invalid tab width '%s'", p);
+                            return 2;
+                        }
+                        *gap = (int)v;
+                        p = ep;
+                    }
                     break;
+                }
                 default:
                     cu_error(2, 0, "invalid option -- '%c'", c);
                     return 2;
@@ -185,7 +270,7 @@ int main(int argc, char **argv)
                             long cw = usable / (cols_per_page > 0 ? cols_per_page : 1);
                             if (cw < 1) cw = 1;
                             if (offset > 0) printf("%*s", (int)offset, "");
-                            if (numbering) printf("%5d%c", line_no++, num_sep);
+                            if (numbering) printf("%*d%c", num_width, line_no++, num_sep);
                             for (k = 0; k < cols_per_page; k++) {
                                 const char *s = (r < cols[k].n) ? cols[k].lines[r] : "";
                                 long slen = (long)strlen(s);
@@ -245,7 +330,7 @@ int main(int argc, char **argv)
         long header_lines = no_header ? 0 : 10;
         long body = lines_per_page - header_lines;
         long rows_per_page;
-        int line_no_width = numbering ? 6 : 0;
+        int line_no_width = numbering ? num_width + 1 : 0;
         long usable = width - offset - line_no_width;
         long colwidth;
         size_t row = 0;
@@ -267,7 +352,7 @@ int main(int argc, char **argv)
                 for (r = row; r < rend; r++) {
                     int c;
                     if (offset > 0) printf("%*s", (int)offset, "");
-                    if (numbering) printf("%5d%c", line_no++, num_sep);
+                    if (numbering) printf("%*d%c", num_width, line_no++, num_sep);
                     for (c = 0; c < columns; c++) {
                         size_t idx = across ? r * (size_t)columns + (size_t)c
                                             : (size_t)c * rows + r;

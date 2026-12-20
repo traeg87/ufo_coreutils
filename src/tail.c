@@ -198,6 +198,7 @@ static int stream_lines(int fd)
     size_t llen = 0, lcap = 0;
     long long skipped = 0;
     int initial = 1;
+    (void)initial;
 
     memset(&ring, 0, sizeof ring);
     if (!plus_mode && !reverse_flag && amount > 0) {
@@ -228,10 +229,7 @@ static int stream_lines(int fd)
             if (!plus_mode && (follow_flag ? initial : 1)) {
                 ring_flush(&ring);
             }
-            if (!follow_flag) break;
-            initial = 0;
-            sleep_ms(200);
-            continue;
+            break;
         }
         for (i = 0; i < n; i++) {
             char c = buf[i];
@@ -271,6 +269,7 @@ static int stream_bytes(int fd)
     char *q = NULL;
     size_t qlen = 0, qcap = 0;
     int initial = 1;
+    (void)initial;
 
     for (;;) {
         ssize_t n = read(fd, buf, sizeof buf);
@@ -286,10 +285,7 @@ static int stream_bytes(int fd)
                 if (qlen) emit(q, qlen);
                 qlen = 0;
             }
-            if (!follow_flag) break;
-            initial = 0;
-            sleep_ms(200);
-            continue;
+            break;
         }
         i = 0;
         if (skip_left > 0) {
