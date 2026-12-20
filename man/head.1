@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/head.md; see that file for verification evidence.
+.TH HEAD 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+head \- copy the first part of files
+.SH SYNOPSIS
+.B head
+.br
+\fBhead [-n number] [-c number] [file...]\fR
+.SH DESCRIPTION
+copy the first part of files. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -n, -c.
+.PP
+\fBOperands and behavior:\fR Negative forms output all but the last N lines/bytes.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/head.md in the source distribution.
+.SH SEE ALSO
+.BR head (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/head.html

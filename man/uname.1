@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/uname.md; see that file for verification evidence.
+.TH UNAME 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+uname \- return system name
+.SH SYNOPSIS
+.B uname
+.br
+\fBuname [-amnrsv]\fR
+.SH DESCRIPTION
+return system name. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -a, -m, -n, -r, -s, -v.
+.PP
+\fBOperands and behavior:\fR Uses uname(2); -a combines the supported fields.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/uname.md in the source distribution.
+.SH SEE ALSO
+.BR uname (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/uname.html

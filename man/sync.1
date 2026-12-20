@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/sync.md; see that file for verification evidence.
+.TH SYNC 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+sync \- flush file system buffers
+.SH SYNOPSIS
+.B sync
+.br
+\fBsync\fR
+.SH DESCRIPTION
+flush file system buffers. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR None.
+.PP
+\fBOperands and behavior:\fR Flushes file system buffers.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/sync.md in the source distribution.
+.SH SEE ALSO
+.BR sync (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/sync.html

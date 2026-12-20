@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/comm.md; see that file for verification evidence.
+.TH COMM 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+comm \- select or reject lines common to two files
+.SH SYNOPSIS
+.B comm
+.br
+\fBcomm [-123] file1 file2\fR
+.SH DESCRIPTION
+select or reject lines common to two files. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -1, -2, -3.
+.PP
+\fBOperands and behavior:\fR Suppresses the selected columns; inputs are compared in LC_COLLATE order.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/comm.md in the source distribution.
+.SH SEE ALSO
+.BR comm (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/comm.html

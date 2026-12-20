@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/pr.md; see that file for verification evidence.
+.TH PR 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+pr \- print files
+.SH SYNOPSIS
+.B pr
+.br
+\fBpr [+page] [-column] [-a] [-d] [-e[char][gap]] [-f|-F] [-h header] [-i[char][gap]] [-l lines] [-m] [-n[char][digits]] [-o margin] [-r] [-s[char]] [-t] [-w width] [file...]\fR
+.SH DESCRIPTION
+print files. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR All POSIX options above.
+.PP
+\fBOperands and behavior:\fR Header/trailer layout, form feeds, multi-column layout, tab expansion/compression and merging.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/pr.md in the source distribution.
+.SH SEE ALSO
+.BR pr (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pr.html

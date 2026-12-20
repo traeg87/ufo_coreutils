@@ -12,6 +12,28 @@ static const char *out_prefix = "x";
 static int out_fd = -1;
 static char *out_name;
 static int status = 0;
+#define OUTBUF_SZ 65536
+static unsigned char outbuf[OUTBUF_SZ];
+static size_t outbuf_len;
+
+static int flush_out(void)
+{
+    size_t off = 0;
+    if (out_fd < 0 || outbuf_len == 0) return 0;
+    while (off < outbuf_len) {
+        ssize_t n = write(out_fd, outbuf + off, outbuf_len - off);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            cu_error(0, errno, "write error on '%s'", out_name);
+            status = 1;
+            outbuf_len = 0;
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    outbuf_len = 0;
+    return 0;
+}
 
 static int next_output(void)
 {
@@ -21,8 +43,10 @@ static int next_output(void)
     char *name;
 
     if (out_fd >= 0) {
+        int flush_rc = flush_out();
         if (close(out_fd) != 0) { cu_error(0, errno, "write error"); status = 1; }
         out_fd = -1;
+        if (flush_rc != 0) return -1;
     }
     name = cu_xmalloc(plen + (size_t)suffix_len + 1);
     memcpy(name, out_prefix, plen);
@@ -51,12 +75,21 @@ static int next_output(void)
 
 static int write_out(const void *buf, size_t len)
 {
+    const unsigned char *p = buf;
     if (len == 0) return next_output();
     if (out_fd < 0 && next_output() != 0) return -1;
-    if (cu_write_all(out_fd, buf, len) < 0) {
-        cu_error(0, errno, "write error on '%s'", out_name);
-        status = 1;
-        return -1;
+    while (len > 0) {
+        size_t space = OUTBUF_SZ - outbuf_len;
+        size_t take;
+        if (space == 0) {
+            if (flush_out() != 0) return -1;
+            space = OUTBUF_SZ;
+        }
+        take = len < space ? len : space;
+        memcpy(outbuf + outbuf_len, p, take);
+        outbuf_len += take;
+        p += take;
+        len -= take;
     }
     return 0;
 }
@@ -115,6 +148,10 @@ int main(int argc, char **argv)
         }
     }
     (void)have_lines;
+    if ((byte_mode && byte_count == 0) || line_count == 0) {
+        cu_error(2, 0, "count must be greater than zero");
+        return 2;
+    }
     if (argc - optind > 2) {
         cu_error(2, 0, "usage: split [-l lines] [-a suffix_len] [-b bytes[k|m]] [file [name]]");
         return 2;
@@ -162,6 +199,7 @@ int main(int argc, char **argv)
     }
 done:
     if (out_fd >= 0) {
+        if (flush_out() != 0) status = 1;
         if (close(out_fd) != 0) { cu_error(0, errno, "write error on '%s'", out_name); status = 1; }
         out_fd = -1;
     }

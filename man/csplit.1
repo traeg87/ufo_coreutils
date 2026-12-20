@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/csplit.md; see that file for verification evidence.
+.TH CSPLIT 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+csplit \- split files based on context
+.SH SYNOPSIS
+.B csplit
+.br
+\fBcsplit [-ks] [-f prefix] [-n number] file arg...\fR
+.SH DESCRIPTION
+split files based on context. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -k, -s, -f, -n.
+.PP
+\fBOperands and behavior:\fR Line numbers, /BRE/[offset], %BRE%[offset], and {n}/{*} repeat operands; escaped delimiters in BREs are accepted.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/csplit.md in the source distribution.
+.SH SEE ALSO
+.BR csplit (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/csplit.html

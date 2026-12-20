@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/chown.md; see that file for verification evidence.
+.TH CHOWN 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+chown \- change file ownership
+.SH SYNOPSIS
+.B chown
+.br
+\fBchown [-h] owner[:group] file... | chown -R [-H|-L|-P] owner[:group] file...\fR
+.SH DESCRIPTION
+change file ownership. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -h, -R, -H, -L, -P.
+.PP
+\fBOperands and behavior:\fR Owner and optional group names or numeric IDs; recursive modes handle symlinks.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/chown.md in the source distribution.
+.SH SEE ALSO
+.BR chown (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chown.html

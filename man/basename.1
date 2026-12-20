@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/basename.md; see that file for verification evidence.
+.TH BASENAME 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+basename \- return non-directory portion of a pathname
+.SH SYNOPSIS
+.B basename
+.br
+\fBbasename string [suffix]\fR
+.SH DESCRIPTION
+return non-directory portion of a pathname. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR None.
+.PP
+\fBOperands and behavior:\fR Removes the suffix only when it differs from the remaining name; no options.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/basename.md in the source distribution.
+.SH SEE ALSO
+.BR basename (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/basename.html

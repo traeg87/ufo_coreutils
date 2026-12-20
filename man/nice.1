@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/nice.md; see that file for verification evidence.
+.TH NICE 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+nice \- invoke a utility with an altered nice value
+.SH SYNOPSIS
+.B nice
+.br
+\fBnice [-n increment] utility [argument...]\fR
+.SH DESCRIPTION
+invoke a utility with an altered nice value. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -n.
+.PP
+\fBOperands and behavior:\fR Changes niceness by the requested amount and executes the utility.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/nice.md in the source distribution.
+.SH SEE ALSO
+.BR nice (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/nice.html

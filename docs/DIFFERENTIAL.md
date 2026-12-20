@@ -1,0 +1,48 @@
+# Differential test triage
+
+`tests/differential.sh` runs our binary and the host reference binary on the same
+fixed inputs and compares stdout bytes and exit status (and resulting files for
+file operations). It never compares diagnostic wording. The script skips a case
+when the host reference tool is missing.
+
+## Local run (2026-12-20)
+
+- Platform: Fedora Linux x86_64, glibc, gcc 16.2.1.
+- Reference: GNU coreutils 9.10 (host `/usr/bin/*`).
+- Result: **129 passed, 0 failed, 0 skipped**.
+- Locale/timezone: `LC_ALL=C`, `TZ=UTC0` for both sides.
+
+Remaining checks run in CI on the platform's host tools when the workflow runs the
+script; see `CONFORMANCE.md` for the current CI status.
+
+## Covered cases
+
+- Text/stream: `cat`, `wc`, `head`, `tail`, `cut`, `paste`, `tr`, `fold`,
+  `expand`, `unexpand`, `comm`, `join`, `uniq`, `sort`, `split`, `dd`, `od`,
+  `cksum`, `cmp`, `printf`.
+- Parsing/expressions: `expr`, `test`, `true`, `false`, `env`.
+- Paths/time/system: `basename`, `dirname`, `date` timezone fields, `uname`,
+  `id`, `tty` non-terminal case, `readlink`, `realpath`, `ls` simple formats,
+  `du -sk`.
+- File effects: `cp -p` content and mode, `mv`, `ln` hard and symbolic, `mkdir -p`,
+  `rmdir`, `rm -rf`, `chmod` numeric and symbolic, `touch -c`, `split -l`.
+
+## Triage list: known differences not compared
+
+| Area | Difference | Classification |
+| --- | --- | --- |
+| `echo` backslash escapes | Our `echo` interprets XSI escapes (`\t`, `\c`, etc.); GNU `/bin/echo` default does not. | POSIX XSI choice; documented in `DECISIONS.md`. Plain text output matches and is covered indirectly. |
+| `od -a` bytes >= 0x80 | Our `-a` prints octal for bytes above ASCII; GNU prints names such as `del`. | POSIX leaves the exact character names/formatting implementation-defined; documented in `DECISIONS.md`. |
+| `od -f` | Our float columns use our own spacing/precision format. | POSIX allows implementation formatting details; documented in `DECISIONS.md`. |
+| `od` legacy operand | XSI `[+]offset[.][b]` is implemented; it is compared with GNU where supported. | XSI form, not required on all host tools. Skipped only if host rejects it (CI result noted in `CONFORMANCE.md`). |
+| `dd` statistics | Record counts, byte counts and speed text are on stderr and differ. | POSIX does not fix the statistics text; only stdout/file effects are compared. |
+| `timeout -s KILL` | On timeout our status is 124 per POSIX; GNU returns 137 for a signal-terminated child without `-p`. | POSIX-required exit status; documented in `DECISIONS.md`. |
+| `ls -l` long format | Total-line units, date strings, and locale widths differ by system. | Only `-1`, `-a`, `-d`, `-F`, `-m` are compared. Long format is covered by our own tests and checklist. |
+| `sort` collation | Non-C locales delegate to libc; host and ours can order differently under some locales. | Differential runs use `LC_ALL=C`; locale behavior is delegated to libc per `PLAN.md`. |
+| `date` current time / setting | Reading the clock is time-dependent; setting the clock needs privilege. | Only deterministic `TZ` offset fields are compared; clock setting is not tested. |
+| `who`, `df`, `stty`, pty output | Depends on system utmp/disk/terminal state. | Covered by smoke assertions, pty helper in `tests/run.sh`, and checklists; not compared with host output. |
+| GNU extensions | `env -u`, `uniq -i/-D`, `split -n`, `date -d`, `ls --color`, long options, and similar are not implemented. | Out of scope for 1.0; see `EXTENSIONS.md`. |
+| Diagnostics | Error message text and wording differ. | POSIX leaves wording unspecified; only exit status is compared. |
+| Cross-arch emulation | Under qemu-user, `uname -m` reports the emulated target (`s390x`) while the host reference reports the host (`x86_64`). | Environment-dependent; the s390x CI job does not run the differential script. |
+
+No unexplained discrepancy was found in the 129 locally compared cases.

@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/echo.md; see that file for verification evidence.
+.TH ECHO 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+echo \- write arguments to standard output
+.SH SYNOPSIS
+.B echo
+.br
+\fBecho [-n] [string...]\fR
+.SH DESCRIPTION
+write arguments to standard output. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -n (no trailing newline).
+.PP
+\fBOperands and behavior:\fR Interprets the XSI backslash escapes (\\a \\b \\c \\f \\n \\r \\t \\v \\\\ \\0nnn).
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/echo.md in the source distribution.
+.SH SEE ALSO
+.BR echo (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/echo.html

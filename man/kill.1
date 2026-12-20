@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/kill.md; see that file for verification evidence.
+.TH KILL 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+kill \- terminate or signal processes
+.SH SYNOPSIS
+.B kill
+.br
+\fBkill [-s signal_name] pid... | kill -l [exit_status]\fR
+.SH DESCRIPTION
+terminate or signal processes. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -s, -l, plus -signal form.
+.PP
+\fBOperands and behavior:\fR Uses the POSIX signal name table; kill -0 is supported.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/kill.md in the source distribution.
+.SH SEE ALSO
+.BR kill (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/kill.html

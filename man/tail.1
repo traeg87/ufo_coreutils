@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/tail.md; see that file for verification evidence.
+.TH TAIL 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+tail \- copy the last part of files
+.SH SYNOPSIS
+.B tail
+.br
+\fBtail [-f] [-c number|-n number] [-r] [file]\fR
+.SH DESCRIPTION
+copy the last part of files. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -f, -c, -n, -r.
+.PP
+\fBOperands and behavior:\fR Regular files use seeking; pipes and FIFOs use buffered last-N logic; -f on pipes exits at EOF.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/tail.md in the source distribution.
+.SH SEE ALSO
+.BR tail (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tail.html

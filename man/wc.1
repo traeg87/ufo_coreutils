@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/wc.md; see that file for verification evidence.
+.TH WC 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+wc \- count lines, words, and bytes
+.SH SYNOPSIS
+.B wc
+.br
+\fBwc [-c|-m] [-lw] [file...]\fR
+.SH DESCRIPTION
+count lines, words, and bytes. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -c, -m, -l, -w.
+.PP
+\fBOperands and behavior:\fR Counts bytes, characters, lines and words; -m uses multibyte decoding.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/wc.md in the source distribution.
+.SH SEE ALSO
+.BR wc (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/wc.html

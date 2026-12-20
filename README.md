@@ -29,8 +29,9 @@ Useful variables:
 ```sh
 CC=clang sh ./configure
 WERROR=1 sh ./build.sh          # treat warnings as errors
-make install PREFIX=/usr/local  # install build/bin/* (supports DESTDIR)
-make check                      # build if needed, then run tests/run.sh
+make check                      # build if needed, then run run/edge/fuzz/traceability
+make differential               # compare with host reference tools
+make install PREFIX=/usr/local  # install build/bin/* and man pages (supports DESTDIR)
 ```
 
 ## Testing
@@ -42,15 +43,32 @@ write errors (`/dev/full`), permissions (skipped when root), SIGPIPE, NUL bytes,
 UTF-8 and invalid-byte filenames, time zones, symlink cycles, larger files, and
 terminal checks via a pty when `python3` is available.
 
+Additional harnesses:
+
+- `tests/edge.sh`: empty/no-newline inputs, `--` and dash names, invalid numbers,
+  closed stdin/stdout, very long lines, hard links, FIFOs, deep trees,
+  `RLIMIT_FSIZE`, and unset environment variables.
+- `tests/fuzz.sh`: deterministic malformed-argument checks for mode strings, `dd`
+  operands, `od` formats, `date` formats, `test`/`expr`, `tr`, `sort -k`, `split`,
+  `csplit`, `pr`, `nl`, `head`, `cut`, and `expand` (434 cases).
+- `tests/differential.sh`: compares stdout, status, and file effects with host
+  reference tools; triage is in `docs/DIFFERENTIAL.md`.
+- `tests/traceability.sh`: checks that all 67 utilities have checklists with five
+  requirement groups, no build-only placeholders, and a manual page.
+- `tests/bench.py`: development benchmark for the streaming paths; results are in
+  `docs/PERFORMANCE.md`.
+
 ```sh
 make check
 # or: sh tests/run.sh
 ```
 
 Local verification on Fedora Linux (gcc 16.2.1, glibc): `WERROR=1 sh ./build.sh`,
-`sh tests/run.sh` (383/383), and an ASan/UBSan build with leak detection
-(`ASAN_OPTIONS=detect_leaks=1 sh tests/run.sh`, 383/383) pass. A separate local
-check read and seeked a 3 GiB sparse file with `wc`, `head` and `tail`. The CI workflow in
+`sh tests/run.sh` (383/383), `sh tests/edge.sh` (62/62), `sh tests/fuzz.sh`
+(434/434), `sh tests/traceability.sh` (67 utilities, 335 rows), and
+`sh tests/differential.sh` (129/129) pass. An ASan/UBSan build with leak detection
+also passes `tests/run.sh`. A separate local check read and seeked a 3 GiB sparse
+file with `wc`, `head` and `tail`. The CI workflow in
 `.github/workflows/ci.yml` runs the suite on Linux gcc/clang, 32-bit, musl,
 sanitizers, macOS, and FreeBSD. See `CONFORMANCE.md` for exactly what is and is not
 verified.
@@ -60,7 +78,11 @@ verified.
 - `CONFORMANCE.md`: overall verification status, what was checked, what was not.
 - `docs/conformance/`: one requirement-group checklist per utility (67 files).
 - `docs/DECISIONS.md`: POSIX-permitted choices and implementation notes.
+- `docs/DIFFERENTIAL.md`: host-tool comparison triage list.
+- `docs/PERFORMANCE.md`: streaming-path measurements and changes.
 - `PORTABILITY.md`: feature probes and platform-specific code.
+- `EXTENSIONS.md`: extensions policy and post-1.0 backlog.
+- `man/`: one manual page per utility (67 pages, installed by `make install`).
 
 ## Utilities
 
@@ -102,7 +124,6 @@ the larger utilities:
 
 - GNU extensions (`--help`, `--version`, long options, `--color`, etc.) and POSIX
   utilities that are not part of GNU coreutils (awk, sed, grep, find, ...).
-- Per-utility manual pages. Conformance checklists are in `docs/conformance/`.
 
 ## Layout
 
@@ -112,11 +133,20 @@ CONFORMANCE.md   verification status and honesty notes
 PORTABILITY.md   portability rules and platform-specific code
 docs/conformance/  per-utility requirement-group checklists
 docs/DECISIONS.md  POSIX-permitted choices and implementation notes
+docs/DIFFERENTIAL.md  host-tool comparison triage
+docs/PERFORMANCE.md   benchmark method and results
+EXTENSIONS.md    extensions policy and post-1.0 backlog
+man/             one manual page per utility
+tests/run.sh     POSIX sh smoke/regression suite (383 assertions)
+tests/edge.sh    edge-case harness
+tests/fuzz.sh    deterministic parser fuzz harness
+tests/differential.sh  host-tool differential harness
+tests/traceability.sh  checklist/manual-page traceability gate
+tests/bench.py   development benchmark
 configure        POSIX sh feature probe -> config.mk
 build.sh         POSIX sh build (compile lib/*.c -> libcu.a, src/*.c -> build/bin/*)
 Makefile         thin POSIX make wrapper
 include/cu.h     shared library interface
 lib/             shared code: errors, xalloc, I/O, numbers, modes, signals, users, time
 src/<name>.c     one executable per utility
-tests/run.sh     POSIX sh smoke/regression suite (383 assertions)
 ```

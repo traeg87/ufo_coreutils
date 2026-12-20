@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/du.md; see that file for verification evidence.
+.TH DU 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+du \- estimate file space usage
+.SH SYNOPSIS
+.B du
+.br
+\fBdu [-a|-s] [-kx] [-H|-L] [file...]\fR
+.SH DESCRIPTION
+estimate file space usage. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -a, -s, -k, -x, -H, -L.
+.PP
+\fBOperands and behavior:\fR Default units are 512-byte blocks; -k uses 1024. Deduplicates hard links and detects directory cycles.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/du.md in the source distribution.
+.SH SEE ALSO
+.BR du (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/du.html

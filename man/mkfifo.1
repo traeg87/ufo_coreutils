@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/mkfifo.md; see that file for verification evidence.
+.TH MKFIFO 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+mkfifo \- make FIFO special files
+.SH SYNOPSIS
+.B mkfifo
+.br
+\fBmkfifo [-m mode] file...\fR
+.SH DESCRIPTION
+make FIFO special files. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -m.
+.PP
+\fBOperands and behavior:\fR Creates named pipes with the requested mode.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/mkfifo.md in the source distribution.
+.SH SEE ALSO
+.BR mkfifo (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/mkfifo.html

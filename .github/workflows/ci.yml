@@ -14,6 +14,10 @@ jobs:
           sh ./configure
           WERROR=1 sh ./build.sh
           sh ./tests/run.sh
+          sh ./tests/edge.sh
+          sh ./tests/fuzz.sh
+          sh ./tests/traceability.sh
+          sh ./tests/differential.sh
 
   linux-clang:
     runs-on: ubuntu-latest
@@ -26,6 +30,10 @@ jobs:
           sh ./configure
           WERROR=1 sh ./build.sh
           sh ./tests/run.sh
+          sh ./tests/edge.sh
+          sh ./tests/fuzz.sh
+          sh ./tests/traceability.sh
+          sh ./tests/differential.sh
 
   linux-32bit:
     runs-on: ubuntu-latest
@@ -42,6 +50,24 @@ jobs:
           sh ./configure
           WERROR=1 sh ./build.sh
           sh ./tests/run.sh
+          sh ./tests/edge.sh
+          sh ./tests/fuzz.sh
+          sh ./tests/traceability.sh
+          sh ./tests/differential.sh
+
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure, build and test on Linux arm64
+        run: |
+          sh ./configure
+          WERROR=1 sh ./build.sh
+          sh ./tests/run.sh
+          sh ./tests/edge.sh
+          sh ./tests/fuzz.sh
+          sh ./tests/traceability.sh
+          sh ./tests/differential.sh
 
   linux-musl:
     runs-on: ubuntu-latest
@@ -55,6 +81,9 @@ jobs:
           sh ./configure
           WERROR=1 sh ./build.sh
           sh ./tests/run.sh
+          sh ./tests/edge.sh
+          sh ./tests/fuzz.sh
+          sh ./tests/traceability.sh
 
   linux-sanitizers:
     runs-on: ubuntu-latest
@@ -67,6 +96,10 @@ jobs:
           sh ./configure
           WERROR=1 sh ./build.sh
           ASAN_OPTIONS=detect_leaks=1 sh ./tests/run.sh
+          ASAN_OPTIONS=detect_leaks=1 sh ./tests/edge.sh
+          ASAN_OPTIONS=detect_leaks=1 sh ./tests/fuzz.sh
+          sh ./tests/traceability.sh
+          sh ./tests/differential.sh
 
   macos:
     runs-on: macos-latest
@@ -77,6 +110,10 @@ jobs:
           sh ./configure
           WERROR=1 sh ./build.sh
           sh ./tests/run.sh
+          sh ./tests/edge.sh
+          sh ./tests/fuzz.sh
+          sh ./tests/traceability.sh
+          sh ./tests/differential.sh
 
   freebsd:
     runs-on: ubuntu-latest
@@ -90,3 +127,67 @@ jobs:
             sh ./configure
             WERROR=1 sh ./build.sh
             sh ./tests/run.sh
+            sh ./tests/edge.sh
+            sh ./tests/fuzz.sh
+            sh ./tests/traceability.sh
+            sh ./tests/differential.sh
+
+  netbsd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure, build and test on NetBSD
+        uses: vmactions/netbsd-vm@v1
+        with:
+          usesh: true
+          run: |
+            sh ./configure
+            WERROR=1 sh ./build.sh
+            sh ./tests/run.sh
+            sh ./tests/edge.sh
+            sh ./tests/fuzz.sh
+            sh ./tests/traceability.sh
+            sh ./tests/differential.sh
+
+  openbsd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure, build and test on OpenBSD
+        uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          run: |
+            sh ./configure
+            WERROR=1 sh ./build.sh
+            sh ./tests/run.sh
+            sh ./tests/edge.sh
+            sh ./tests/fuzz.sh
+            sh ./tests/traceability.sh
+            sh ./tests/differential.sh
+
+  linux-s390x:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install s390x cross compiler and qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-s390x-linux-gnu qemu-user-static
+      - name: Configure, build and test on big-endian s390x
+        env:
+          CC: s390x-linux-gnu-gcc
+        run: |
+          sh ./configure
+          WERROR=1 sh ./build.sh
+          BINABS=$(pwd)/build/bin
+          for f in "$BINABS"/*; do
+            case "$f" in *.s390x) continue;; esac
+            mv "$f" "$f.s390x"
+            printf '#!/bin/sh\nexec qemu-s390x-static -0 "$0" -L /usr/s390x-linux-gnu "%s.s390x" "$@"\n' "$f" > "$f"
+            chmod +x "$f"
+          done
+          sh ./tests/run.sh
+          sh ./tests/edge.sh
+          sh ./tests/fuzz.sh
+          sh ./tests/traceability.sh

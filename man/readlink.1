@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/readlink.md; see that file for verification evidence.
+.TH READLINK 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+readlink \- display the contents of a symbolic link
+.SH SYNOPSIS
+.B readlink
+.br
+\fBreadlink [-n] file\fR
+.SH DESCRIPTION
+display the contents of a symbolic link. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -n.
+.PP
+\fBOperands and behavior:\fR Prints the symbolic link target without a trailing newline when -n is set.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/readlink.md in the source distribution.
+.SH SEE ALSO
+.BR readlink (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/readlink.html

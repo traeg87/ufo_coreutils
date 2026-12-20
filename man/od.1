@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/od.md; see that file for verification evidence.
+.TH OD 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+od \- dump files in octal and other formats
+.SH SYNOPSIS
+.B od
+.br
+\fBod [-v] [-A address_base] [-j skip] [-N count] [-t type_string]... [file...]\fR; XSI \fBod [-bcdosx] [file] [[+]offset[.][b]]\fR.
+.SH DESCRIPTION
+dump files in octal and other formats. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -A, -j, -N, -t, -v; XSI -b -c -d -o -s -x; -a -f -i -l -w supported as compatible extras.
+.PP
+\fBOperands and behavior:\fR Address bases d/o/x/n; integer, float, char and named-character types; duplicate-line suppression; XSI offset operand (octal, decimal with \fB.\fR, 512-byte blocks with \fBb\fR); addresses start at the skipped offset.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+The \fB-t\fR type \fBf\fR uses this implementation's format (\fB%15.7e\fR / \fB%23.14e\fR) and \fB-a\fR prints octal for bytes above 0x7f; both are POSIX-permitted formatting details. See DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/od.md in the source distribution.
+.SH SEE ALSO
+.BR od (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/od.html

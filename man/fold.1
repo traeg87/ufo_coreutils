@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/fold.md; see that file for verification evidence.
+.TH FOLD 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+fold \- filter lines for fixed-width output
+.SH SYNOPSIS
+.B fold
+.br
+\fBfold [-b] [-s] [-w width] [file...]\fR
+.SH DESCRIPTION
+filter lines for fixed-width output. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -b, -s, -w.
+.PP
+\fBOperands and behavior:\fR Wraps lines at the requested display width.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/fold.md in the source distribution.
+.SH SEE ALSO
+.BR fold (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/fold.html

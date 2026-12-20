@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/expr.md; see that file for verification evidence.
+.TH EXPR 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+expr \- evaluate arguments as an expression
+.SH SYNOPSIS
+.B expr
+.br
+\fBexpr operand...\fR
+.SH DESCRIPTION
+evaluate arguments as an expression. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR None; operators include | & = > >= < <= != + - * / % : and string match.
+.PP
+\fBOperands and behavior:\fR Operands are parsed with the POSIX expression grammar.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/expr.md in the source distribution.
+.SH SEE ALSO
+.BR expr (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/expr.html

@@ -1,8 +1,10 @@
 # Conformance and verification status
 
 This project targets POSIX.1-2024 (IEEE Std 1003.1-2024, Issue 8) Shell and
-Utilities, but it is **not certified** and the full requirement audit described in
-`PLAN.md` has not been completed.
+Utilities, but it is **not certified**. The Phase 5 artifacts are in place:
+manual pages, traceability gate, edge/fuzz harnesses, automated differential
+runs with a triage list, and a performance pass. The checklists are
+requirement-group traceability, not a sentence-by-sentence SHALL extraction.
 
 ## What was checked
 
@@ -59,26 +61,46 @@ Utilities, but it is **not certified** and the full requirement audit described 
   `pr`, `who`, `fold -s`, and `touch -d`.
 - `tty`, `stty -a`, `stty -g` save/restore, separate `stty` operands, and `nohup`
   with a terminal were checked on a pseudo-terminal via a Python pty helper.
+- `tests/edge.sh` passes 62/62: empty and no-newline inputs, `--` and dash names,
+  invalid numbers, closed stdin/stdout, a 200 KB line, hard links, FIFOs including
+  `tail -f`, a 250-level directory tree, `RLIMIT_FSIZE` write failures, and unset
+  environment variables.
+- `tests/fuzz.sh` passes 434/434: deterministic malformed arguments for mode
+  strings, `dd` operands, `od` formats/counts, `date` formats, `test`/`expr`,
+  `tr`, `sort -k`, `split`, `csplit`, `pr`, `nl`, `head`, `cut`, and `expand`.
+  No crash, signal death, or hang was found.
+- `tests/differential.sh` passes 129/129 locally against GNU coreutils 9.10.
+  `docs/DIFFERENTIAL.md` lists the compared cases and every triaged difference.
+  CI runs it on the platform's host tools where enabled.
+- `tests/traceability.sh` passes: 67 utility checklists, 335 requirement-group
+  rows, no build-only placeholders, and a manual page for each utility.
+- `man/` has 67 roff manual pages generated from the checklists; all pages pass
+  `groff -man` parsing. `make install` installs both binaries and manual pages.
+- `docs/PERFORMANCE.md` records the streaming-path pass. `split -l` was changed
+  from one write per line to a 64 KiB output buffer (about 22x slower than the
+  host before, about 1.6x after on the 32 MiB test); zero counts are now rejected.
+- `EXTENSIONS.md` documents the extensions policy and post-1.0 backlog.
 
 ## What is not verified
 
-- `docs/conformance/<utility>.md` contains requirement-group checklists for all 67
-  utilities, but these are not a line-by-line SHALL traceability matrix, and every
-  normative sentence has not been mapped to a test.
+- `docs/conformance/<utility>.md` and `tests/traceability.sh` verify
+  requirement-group traceability for all 67 utilities (335 rows). They are not a
+  sentence-by-sentence SHALL traceability matrix, and every normative sentence is
+  not individually mapped to a test.
 - Every option combination and every POSIX edge condition is not exhaustively
   tested. Remaining gaps include: root-only behavior (setting the clock with
   `date`, changing ownership to another user, bypassing mode bits), signals other
   than SIGPIPE/SIGTERM in `timeout`, locales beyond C/C.UTF-8, filesystems other
   than the local test filesystem, very large regular (non-sparse) files, and
   permission cases that depend on special ACL or mount options.
-- The pty checks are skipped when `python3` is not installed.
-- No platform other than Linux glibc/gcc has been verified locally. The CI matrix
-  has passed on all seven platforms, but only build plus the smoke/regression suite
-  is exercised there.
-- Differential comparison was ad hoc, not automated, and diagnostic wording is not
-  claimed to match GNU or any other implementation (POSIX leaves wording
-  unspecified).
-- Per-utility manual pages are not written.
+- The pty checks are skipped when `python3` is not installed; the fuzz harness is
+  deterministic and not coverage-guided.
+- No platform other than Linux glibc/gcc has been verified locally. CI build and
+  test results for the other platforms are recorded in the repository Actions
+  page and are not baked into this file.
+- Differential comparison covers the listed cases, not every utility/option pair.
+  Diagnostic wording is not claimed to match GNU or any other implementation
+  (POSIX leaves wording unspecified).
 
 ## Intentional choices
 

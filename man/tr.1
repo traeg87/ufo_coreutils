@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/tr.md; see that file for verification evidence.
+.TH TR 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+tr \- translate characters
+.SH SYNOPSIS
+.B tr
+.br
+\fBtr [-c|-C] [-ds] string1 [string2]\fR
+.SH DESCRIPTION
+translate characters. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -c, -C, -d, -s.
+.PP
+\fBOperands and behavior:\fR Character translation, deletion and squeezing with bracket/escape set syntaxes.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/tr.md in the source distribution.
+.SH SEE ALSO
+.BR tr (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tr.html

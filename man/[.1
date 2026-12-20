@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/bracket.md; see that file for verification evidence.
+.TH "[" 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+[ \- test expression alias
+.SH SYNOPSIS
+.B "["
+.br
+\fB[ expression ]\fR
+.SH DESCRIPTION
+Evaluate an expression and return a true or false status. This command is also installed as test(1).
+.PP
+\fBOptions:\fR Test operators: -b -c -d -e -f -g -h -L -n -p -r -S -s -t -u -w -x -z, = != -eq -ne -lt -le -gt -ge, !, -a, -o, ( )
+.PP
+\fBOperands and behavior:\fR Alias of test; the closing ] is required as the last operand.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices are recorded in docs/DECISIONS.md and docs/conformance/bracket.md in the source distribution.
+.SH SEE ALSO
+.BR test (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html

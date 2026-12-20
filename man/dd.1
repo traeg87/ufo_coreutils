@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/dd.md; see that file for verification evidence.
+.TH DD 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+dd \- convert and copy a file
+.SH SYNOPSIS
+.B dd
+.br
+\fBdd [operand=value]...\fR
+.SH DESCRIPTION
+convert and copy a file. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR if=, of=, bs=, ibs=, obs=, cbs=, count=, skip=, seek=, conv= (ascii ebcdic ibm lcase ucase swab notrunc noerror sync excl nocreat block unblock).
+.PP
+\fBOperands and behavior:\fR Statistics go to standard error. EBCDIC/ASCII conversion uses static code-page 037/500 tables.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/dd.md in the source distribution.
+.SH SEE ALSO
+.BR dd (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/dd.html

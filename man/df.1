@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/df.md; see that file for verification evidence.
+.TH DF 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+df \- report free disk space
+.SH SYNOPSIS
+.B df
+.br
+\fBdf [-k] [-P|-t] [file...]\fR
+.SH DESCRIPTION
+report free disk space. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -k, -P, -t.
+.PP
+\fBOperands and behavior:\fR Uses statvfs; reads /etc/mtab or /proc/self/mounts when present. -P emits the portable one-line format; -t adds total space.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/df.md in the source distribution.
+.SH SEE ALSO
+.BR df (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/df.html

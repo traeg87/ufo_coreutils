@@ -32,8 +32,8 @@ anchors, and short paraphrases in our own words.
 
 ## 3. Scope
 
-**In scope:** 65 POSIX.1-2024 utilities that are also GNU coreutils programs, plus `[` as an alias of
-`test` (66 commands).
+**In scope:** 66 POSIX.1-2024 utilities that are also GNU coreutils programs, plus `[` as an alias of
+`test` (67 commands).
 
 - **Text:** cat, comm, csplit, cut, expand, fold, head, join, nl, od, paste, pr, printf, sort, split,
   tail, tr, unexpand, uniq, wc

@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/stty.md; see that file for verification evidence.
+.TH STTY 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+stty \- set the options for a terminal
+.SH SYNOPSIS
+.B stty
+.br
+\fBstty [-a|-g] [operand...]\fR
+.SH DESCRIPTION
+set the options for a terminal. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -a, -g.
+.PP
+\fBOperands and behavior:\fR Termios flags, control characters, baud rates, min/time, rows/cols and combination tokens (sane, raw, cooked, evenp, oddp, parity, ek). -g uses this implementation's round-trippable token format.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/stty.md in the source distribution.
+.SH SEE ALSO
+.BR stty (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/stty.html

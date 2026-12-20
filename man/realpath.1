@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/realpath.md; see that file for verification evidence.
+.TH REALPATH 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+realpath \- resolve pathnames
+.SH SYNOPSIS
+.B realpath
+.br
+\fBrealpath [-E|-e] file...\fR
+.SH DESCRIPTION
+resolve pathnames. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -E, -e.
+.PP
+\fBOperands and behavior:\fR Resolves all symbolic links; -e requires every component to exist.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/realpath.md in the source distribution.
+.SH SEE ALSO
+.BR realpath (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/realpath.html

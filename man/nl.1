@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/nl.md; see that file for verification evidence.
+.TH NL 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+nl \- line numbering filter
+.SH SYNOPSIS
+.B nl
+.br
+\fBnl [-p] [-b type] [-d delim] [-f type] [-h type] [-i incr] [-l num] [-n format] [-s sep] [-v startnum] [-w width] [file]\fR
+.SH DESCRIPTION
+line numbering filter. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -p, -b, -d, -f, -h, -i, -l, -n, -s, -v, -w.
+.PP
+\fBOperands and behavior:\fR Logical page sections and blank-line grouping follow POSIX; unnumbered lines are padded with spaces.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/nl.md in the source distribution.
+.SH SEE ALSO
+.BR nl (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/nl.html

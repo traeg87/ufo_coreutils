@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/chgrp.md; see that file for verification evidence.
+.TH CHGRP 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+chgrp \- change file group ownership
+.SH SYNOPSIS
+.B chgrp
+.br
+\fBchgrp [-h] group file... | chgrp -R [-H|-L|-P] group file...\fR
+.SH DESCRIPTION
+change file group ownership. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -h, -R, -H, -L, -P.
+.PP
+\fBOperands and behavior:\fR Group names and numeric GIDs. Recursive modes handle symlinks; cycle detection is built in.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/chgrp.md in the source distribution.
+.SH SEE ALSO
+.BR chgrp (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/chgrp.html

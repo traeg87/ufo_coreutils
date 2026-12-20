@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/test.md; see that file for verification evidence.
+.TH TEST 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+test \- evaluate expression
+.SH SYNOPSIS
+.B test
+.br
+\fBtest expression\fR
+.SH DESCRIPTION
+evaluate expression. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR Same operators as [; no closing bracket.
+.PP
+\fBOperands and behavior:\fR Implements file tests, string tests, integer comparisons and boolean operators.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/test.md in the source distribution.
+.SH SEE ALSO
+.BR test (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/test.html

@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/join.md; see that file for verification evidence.
+.TH JOIN 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+join \- relational database operator
+.SH SYNOPSIS
+.B join
+.br
+\fBjoin [-a n|-v n] [-e string] [-o list] [-t char] [-1 field] [-2 field] file1 file2\fR
+.SH DESCRIPTION
+relational database operator. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -a, -e, -o, -t, -v, -1, -2.
+.PP
+\fBOperands and behavior:\fR Joins on a common field in collation order.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/join.md in the source distribution.
+.SH SEE ALSO
+.BR join (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/join.html

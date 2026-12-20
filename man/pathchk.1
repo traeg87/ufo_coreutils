@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/pathchk.md; see that file for verification evidence.
+.TH PATHCHK 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+pathchk \- check pathnames
+.SH SYNOPSIS
+.B pathchk
+.br
+\fBpathchk [-p] pathname...\fR
+.SH DESCRIPTION
+check pathnames. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -p.
+.PP
+\fBOperands and behavior:\fR Checks pathname length and character validity; -p applies POSIX minimum limits.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/pathchk.md in the source distribution.
+.SH SEE ALSO
+.BR pathchk (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pathchk.html

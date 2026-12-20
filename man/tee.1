@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/tee.md; see that file for verification evidence.
+.TH TEE 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+tee \- duplicate standard input
+.SH SYNOPSIS
+.B tee
+.br
+\fBtee [-a] [-i] [file...]\fR
+.SH DESCRIPTION
+duplicate standard input. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -a, -i.
+.PP
+\fBOperands and behavior:\fR Copies standard input to standard output and files; -i ignores SIGINT.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/tee.md in the source distribution.
+.SH SEE ALSO
+.BR tee (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/tee.html

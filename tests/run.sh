@@ -475,7 +475,13 @@ rm -f nulpartaa nulpartab
 utf_locale=
 if command -v locale > /dev/null 2>&1; then
     for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
-        if locale -a 2>/dev/null | grep -qx "$loc"; then utf_locale=$loc; break; fi
+        if locale -a 2>/dev/null | grep -qx "$loc"; then
+            # Confirm the target libc has usable locale data (cross/qemu builds may not).
+            if [ "$(printf '\303\251\n' | LC_ALL=$loc "$BIN/wc" -m 2>/dev/null | tr -d ' ')" = 2 ]; then
+                utf_locale=$loc
+                break
+            fi
+        fi
     done
 fi
 if [ -n "$utf_locale" ]; then

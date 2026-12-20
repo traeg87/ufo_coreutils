@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/cut.md; see that file for verification evidence.
+.TH CUT 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+cut \- cut out selected fields of each line
+.SH SYNOPSIS
+.B cut
+.br
+\fBcut -b list [-n] | cut -c list | cut -f list [-d delim] [-s] [file...]\fR
+.SH DESCRIPTION
+cut out selected fields of each line. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -b, -c, -d, -f, -n, -s.
+.PP
+\fBOperands and behavior:\fR Selects byte, character or field ranges.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/cut.md in the source distribution.
+.SH SEE ALSO
+.BR cut (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/cut.html

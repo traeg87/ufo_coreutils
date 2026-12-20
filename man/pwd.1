@@ -1,0 +1,23 @@
+.\" Generated from docs/conformance/pwd.md; see that file for verification evidence.
+.TH PWD 1 "December 20, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+pwd \- return working directory name
+.SH SYNOPSIS
+.B pwd
+.br
+\fBpwd [-L|-P]\fR
+.SH DESCRIPTION
+return working directory name. This utility implements the POSIX.1-2024 interface summarized here.
+.PP
+\fBOptions:\fR -L, -P.
+.PP
+\fBOperands and behavior:\fR Prints the current working directory; falls back to getcwd.
+.PP
+Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
+.SH NOTES
+None beyond POSIX-permitted choices noted in DECISIONS.md.
+.PP
+This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/pwd.md in the source distribution.
+.SH SEE ALSO
+.BR pwd (1),
+POSIX.1-2024 utility description at https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pwd.html

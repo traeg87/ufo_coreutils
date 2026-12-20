@@ -1,5 +1,6 @@
 # Portable Makefile wrapper. Build logic lives in build.sh (POSIX sh).
 PREFIX = /usr/local
+MANDIR = $(PREFIX)/share/man/man1
 
 all:
 	@if [ ! -f config.mk ]; then ./configure; fi
@@ -7,12 +8,19 @@ all:
 
 check: all
 	@sh ./tests/run.sh
+	@sh ./tests/edge.sh
+	@sh ./tests/fuzz.sh
+	@sh ./tests/traceability.sh
+
+differential: all
+	@sh ./tests/differential.sh
 
 clean:
 	rm -rf build
 
 install: all
-	mkdir -p $(DESTDIR)$(PREFIX)/bin
+	mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(MANDIR)
 	cp build/bin/* $(DESTDIR)$(PREFIX)/bin/
+	cp man/*.1 $(DESTDIR)$(MANDIR)/
 
-.PHONY: all check clean install
+.PHONY: all check differential clean install
