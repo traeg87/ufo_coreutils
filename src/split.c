@@ -1,0 +1,170 @@
+#include "cu.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int suffix_len = 2;
+static unsigned long long suffix_index;
+static const char *out_prefix = "x";
+static int out_fd = -1;
+static char *out_name;
+static int status = 0;
+
+static int next_output(void)
+{
+    unsigned long long v = suffix_index++;
+    int i;
+    size_t plen = strlen(out_prefix);
+    char *name;
+
+    if (out_fd >= 0) {
+        if (close(out_fd) != 0) { cu_error(0, errno, "write error"); status = 1; }
+        out_fd = -1;
+    }
+    name = cu_xmalloc(plen + (size_t)suffix_len + 1);
+    memcpy(name, out_prefix, plen);
+    for (i = suffix_len - 1; i >= 0; i--) {
+        name[plen + (size_t)i] = (char)('a' + (v % 26));
+        v /= 26;
+    }
+    name[plen + (size_t)suffix_len] = '\0';
+    if (v != 0) {
+        cu_error(0, 0, "output file suffixes exhausted");
+        free(name);
+        status = 1;
+        return -1;
+    }
+    out_name = name;
+    out_fd = open(name, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    if (out_fd < 0) {
+        cu_error(0, errno, "%s", name);
+        free(name);
+        status = 1;
+        return -1;
+    }
+    return 0;
+}
+
+static int write_out(const void *buf, size_t len)
+{
+    if (len == 0) return next_output();
+    if (out_fd < 0 && next_output() != 0) return -1;
+    if (cu_write_all(out_fd, buf, len) < 0) {
+        cu_error(0, errno, "write error on '%s'", out_name);
+        status = 1;
+        return -1;
+    }
+    return 0;
+}
+
+static int parse_count(const char *s, unsigned long long *out)
+{
+    char *end;
+    unsigned long long v;
+    errno = 0;
+    if (*s < '0' || *s > '9') return -1;
+    v = strtoull(s, &end, 10);
+    if (errno || end == s) return -1;
+    if (*end == 'k' || *end == 'K') { v *= 1024ULL; end++; }
+    else if (*end == 'm' || *end == 'M') { v *= 1024ULL * 1024ULL; end++; }
+    if (*end != '\0') return -1;
+    *out = v;
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    int opt;
+    unsigned long long line_count = 1000, byte_count = 0;
+    int byte_mode = 0, have_lines = 0;
+    const char *in_path = NULL;
+    FILE *fp = stdin;
+
+    cu_init(argv[0]);
+    while ((opt = getopt(argc, argv, "a:b:l:")) != -1) {
+        switch (opt) {
+        case 'a': {
+            long long v;
+            if (cu_parse_ll(optarg, &v) != 0 || v < 1 || v > 20) {
+                cu_error(2, 0, "invalid suffix length '%s'", optarg);
+                return 2;
+            }
+            suffix_len = (int)v;
+            break;
+        }
+        case 'b':
+            if (parse_count(optarg, &byte_count) != 0) {
+                cu_error(2, 0, "invalid byte count '%s'", optarg);
+                return 2;
+            }
+            byte_mode = 1;
+            break;
+        case 'l': {
+            if (parse_count(optarg, &line_count) != 0) {
+                cu_error(2, 0, "invalid line count '%s'", optarg);
+                return 2;
+            }
+            have_lines = 1;
+            break;
+        }
+        default: return 2;
+        }
+    }
+    (void)have_lines;
+    if (argc - optind > 2) {
+        cu_error(2, 0, "usage: split [-l lines] [-a suffix_len] [-b bytes[k|m]] [file [name]]");
+        return 2;
+    }
+    if (optind < argc) in_path = argv[optind];
+    if (optind + 1 < argc) out_prefix = argv[optind + 1];
+    if (in_path && strcmp(in_path, "-") != 0) {
+        fp = fopen(in_path, "rb");
+        if (!fp) { cu_error(0, errno, "%s", in_path); return 1; }
+    }
+    if (byte_mode) {
+        char buf[65536];
+        unsigned long long remaining = 0;
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, fp)) > 0) {
+            size_t off = 0;
+            while (off < n) {
+                size_t take;
+                if (remaining == 0) {
+                    if (write_out("", 0) != 0) goto done; /* create file lazily below */
+                    remaining = byte_count;
+                }
+                take = (size_t)((n - off < remaining) ? (n - off) : remaining);
+                if (write_out(buf + off, take) != 0) goto done;
+                off += take;
+                remaining -= take;
+            }
+        }
+        if (ferror(fp)) { cu_error(0, errno, "%s: read error", in_path ? in_path : "standard input"); status = 1; }
+    } else {
+        char *line = NULL;
+        size_t cap = 0;
+        ssize_t len;
+        unsigned long long count = 0;
+        while ((len = getline(&line, &cap, fp)) >= 0) {
+            if (count == 0) {
+                if (write_out("", 0) != 0) break;
+            }
+            if (write_out(line, (size_t)len) != 0) break;
+            count++;
+            if ((unsigned long long)count >= line_count) count = 0;
+        }
+        if (ferror(fp)) { cu_error(0, errno, "%s: read error", in_path ? in_path : "standard input"); status = 1; }
+        free(line);
+    }
+done:
+    if (out_fd >= 0) {
+        if (close(out_fd) != 0) { cu_error(0, errno, "write error on '%s'", out_name); status = 1; }
+        out_fd = -1;
+    }
+    free(out_name);
+    if (fp != stdin) fclose(fp);
+    return status;
+}

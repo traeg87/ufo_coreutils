@@ -1,0 +1,347 @@
+#include "cu.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+
+struct bool_opt {
+    const char *name;
+    int which; /* 0 iflag, 1 oflag, 2 lflag, 3 cflag */
+    tcflag_t mask;
+};
+
+static const struct bool_opt bools[] = {
+    { "ignbrk", 0, IGNBRK }, { "brkint", 0, BRKINT }, { "ignpar", 0, IGNPAR },
+    { "parmrk", 0, PARMRK }, { "inpck", 0, INPCK }, { "istrip", 0, ISTRIP },
+    { "inlcr", 0, INLCR }, { "igncr", 0, IGNCR }, { "icrnl", 0, ICRNL },
+    { "ixon", 0, IXON }, { "ixany", 0, IXANY }, { "ixoff", 0, IXOFF },
+#ifdef IMAXBEL
+    { "imaxbel", 0, IMAXBEL },
+#endif
+#ifdef IUTF8
+    { "iutf8", 0, IUTF8 },
+#endif
+    { "opost", 1, OPOST },
+#ifdef OLCUC
+    { "olcuc", 1, OLCUC },
+#endif
+    { "onlcr", 1, ONLCR },
+    { "ocrnl", 1, OCRNL }, { "onocr", 1, ONOCR }, { "onlret", 1, ONLRET },
+    { "isig", 2, ISIG }, { "icanon", 2, ICANON }, { "echo", 2, ECHO },
+    { "echoe", 2, ECHOE }, { "echok", 2, ECHOK }, { "echonl", 2, ECHONL },
+    { "noflsh", 2, NOFLSH }, { "tostop", 2, TOSTOP }, { "iexten", 2, IEXTEN },
+    { "parenb", 3, PARENB }, { "parodd", 3, PARODD },
+    { "cstopb", 3, CSTOPB }, { "cread", 3, CREAD },
+    { "hupcl", 3, HUPCL }, { "clocal", 3, CLOCAL },
+    { NULL, 0, 0 }
+};
+
+struct cc_opt {
+    const char *name;
+    int idx;
+};
+
+static const struct cc_opt ccs[] = {
+    { "intr", VINTR }, { "quit", VQUIT }, { "erase", VERASE },
+    { "kill", VKILL }, { "eof", VEOF }, { "eol", VEOL },
+    { "start", VSTART }, { "stop", VSTOP }, { "susp", VSUSP },
+#ifdef VEOL2
+    { "eol2", VEOL2 },
+#endif
+#ifdef VRPRNT
+    { "rprnt", VRPRNT },
+#endif
+    { "werase", VWERASE }, { "lnext", VLNEXT },
+#ifdef VDISCARD
+    { "discard", VDISCARD },
+#endif
+    { NULL, 0 }
+};
+
+struct baud_ent { long num; speed_t sp; };
+
+static const struct baud_ent bauds[] = {
+    { 0, B0 }, { 50, B50 }, { 75, B75 }, { 110, B110 }, { 134, B134 },
+    { 150, B150 }, { 200, B200 }, { 300, B300 }, { 600, B600 },
+    { 1200, B1200 }, { 1800, B1800 }, { 2400, B2400 }, { 4800, B4800 },
+    { 9600, B9600 }, { 19200, B19200 }, { 38400, B38400 },
+#ifdef B57600
+    { 57600, B57600 },
+#endif
+#ifdef B115200
+    { 115200, B115200 },
+#endif
+#ifdef B230400
+    { 230400, B230400 },
+#endif
+    { -1, B0 }
+};
+
+static speed_t num_to_baud(long n)
+{
+    int i;
+    for (i = 0; bauds[i].num >= 0; i++) if (bauds[i].num == n) return bauds[i].sp;
+    return (speed_t)-1;
+}
+
+static long baud_to_num(speed_t s)
+{
+    int i;
+    for (i = 0; bauds[i].num >= 0; i++) if (bauds[i].sp == s) return bauds[i].num;
+    return -1;
+}
+
+static int get_baud(struct termios *t)
+{
+    long v = baud_to_num(cfgetospeed(t));
+    if (v >= 0) return (int)v;
+    v = baud_to_num(cfgetispeed(t));
+    return v >= 0 ? (int)v : 0;
+}
+
+static void fmt_cc(unsigned char c, char *buf, size_t cap)
+{
+    unsigned char v = c;
+    if (v == (unsigned char)_POSIX_VDISABLE) { snprintf(buf, cap, "<undef>"); return; }
+    if (v == 0x7f) { snprintf(buf, cap, "^?"); return; }
+    if (v < 0x20) { snprintf(buf, cap, "^%c", v + '@'); return; }
+    if (v == '^') { snprintf(buf, cap, "\\^"); return; }
+    snprintf(buf, cap, "%c", v);
+}
+
+static void print_all(struct termios *t)
+{
+    int i;
+    int first = 1;
+    printf("speed %d baud;", get_baud(t));
+#ifdef TIOCGWINSZ
+    {
+        struct winsize ws;
+        if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) == 0)
+            printf(" rows %u; columns %u;", (unsigned)ws.ws_row, (unsigned)ws.ws_col);
+    }
+#endif
+    putchar('\n');
+    if ((t->c_cflag & CSIZE) == CS5) fputs("cs5", stdout);
+    else if ((t->c_cflag & CSIZE) == CS6) fputs("cs6", stdout);
+    else if ((t->c_cflag & CSIZE) == CS7) fputs("cs7", stdout);
+    else fputs("cs8", stdout);
+    (void)first;
+    for (i = 0; bools[i].name; i++) {
+        tcflag_t flags = bools[i].which == 0 ? t->c_iflag :
+                         bools[i].which == 1 ? t->c_oflag :
+                         bools[i].which == 2 ? t->c_lflag : t->c_cflag;
+        printf(" %s%s", (flags & bools[i].mask) ? "" : "-", bools[i].name);
+    }
+    putchar('\n');
+    for (i = 0; ccs[i].name; i++) {
+        char buf[16];
+        fmt_cc((unsigned char)t->c_cc[ccs[i].idx], buf, sizeof buf);
+        printf("%s = %s; ", ccs[i].name, buf);
+    }
+    printf("min = %u; time = %u;\n", (unsigned)t->c_cc[VMIN], (unsigned)t->c_cc[VTIME]);
+}
+
+static void print_g(struct termios *t)
+{
+    int i;
+    if ((t->c_cflag & CSIZE) == CS5) printf("cs5 ");
+    else if ((t->c_cflag & CSIZE) == CS6) printf("cs6 ");
+    else if ((t->c_cflag & CSIZE) == CS7) printf("cs7 ");
+    else printf("cs8 ");
+    for (i = 0; bools[i].name; i++) {
+        tcflag_t flags = bools[i].which == 0 ? t->c_iflag :
+                         bools[i].which == 1 ? t->c_oflag :
+                         bools[i].which == 2 ? t->c_lflag : t->c_cflag;
+        printf("%s%s ", (flags & bools[i].mask) ? "" : "-", bools[i].name);
+    }
+    for (i = 0; ccs[i].name; i++) {
+        char buf[16];
+        fmt_cc((unsigned char)t->c_cc[ccs[i].idx], buf, sizeof buf);
+        printf("%s %s ", ccs[i].name, buf);
+    }
+    printf("min %u time %u ispeed %ld ospeed %ld ",
+           (unsigned)t->c_cc[VMIN], (unsigned)t->c_cc[VTIME],
+           baud_to_num(cfgetispeed(t)), baud_to_num(cfgetospeed(t)));
+#ifdef TIOCGWINSZ
+    {
+        struct winsize ws;
+        if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) == 0)
+            printf("rows %u cols %u ", (unsigned)ws.ws_row, (unsigned)ws.ws_col);
+    }
+#endif
+    putchar('\n');
+}
+
+static int parse_cc_value(const char *s, unsigned char *out)
+{
+    if (strcmp(s, "undef") == 0 || strcmp(s, "<undef>") == 0) { *out = (unsigned char)_POSIX_VDISABLE; return 0; }
+    if (s[0] == '^' && s[1] != '\0' && s[2] == '\0') {
+        unsigned char c = (unsigned char)s[1];
+        if (c == '?') { *out = 0x7f; return 0; }
+        if (c == '\\') { *out = 0x1c; return 0; }
+        if (c == '^') { *out = '^'; return 0; }
+        c = (unsigned char)toupper(c);
+        if (c >= '@' && c <= '_') { *out = (unsigned char)(c - '@'); return 0; }
+        return -1;
+    }
+    if (s[0] != '\0' && s[1] == '\0') { *out = (unsigned char)s[0]; return 0; }
+    return -1;
+}
+
+static int apply_token(char **toks, int ntoks, int *pos, struct termios *t, int *changed)
+{
+    const char *tok = toks[*pos];
+    const char *name = tok;
+    int neg = 0;
+    int i;
+    if (tok[0] == '-') { neg = 1; name = tok + 1; }
+    if (neg && *name == '\0') return -1;
+    if (strcmp(name, "cs5") == 0 || strcmp(name, "cs6") == 0 ||
+        strcmp(name, "cs7") == 0 || strcmp(name, "cs8") == 0) {
+        if (neg) return -1;
+        t->c_cflag &= (tcflag_t)~CSIZE;
+        if (strcmp(name, "cs5") == 0) t->c_cflag |= CS5;
+        else if (strcmp(name, "cs6") == 0) t->c_cflag |= CS6;
+        else if (strcmp(name, "cs7") == 0) t->c_cflag |= CS7;
+        else t->c_cflag |= CS8;
+        *changed = 1;
+        return 0;
+    }
+    for (i = 0; bools[i].name; i++) {
+        if (strcmp(name, bools[i].name) == 0) {
+            tcflag_t *fp = bools[i].which == 0 ? &t->c_iflag :
+                           bools[i].which == 1 ? &t->c_oflag :
+                           bools[i].which == 2 ? &t->c_lflag : &t->c_cflag;
+            if (neg) *fp &= ~bools[i].mask;
+            else *fp |= bools[i].mask;
+            *changed = 1;
+            return 0;
+        }
+    }
+    if (!neg) {
+        for (i = 0; ccs[i].name; i++) {
+            if (strcmp(name, ccs[i].name) == 0) {
+                unsigned char v;
+                if (*pos + 1 >= ntoks) return -1;
+                if (parse_cc_value(toks[++(*pos)], &v) != 0) return -1;
+                t->c_cc[ccs[i].idx] = v;
+                *changed = 1;
+                return 0;
+            }
+        }
+    }
+    if (!neg && (strcmp(name, "min") == 0 || strcmp(name, "time") == 0 ||
+                 strcmp(name, "ispeed") == 0 || strcmp(name, "ospeed") == 0 ||
+                 strcmp(name, "rows") == 0 || strcmp(name, "cols") == 0 ||
+                 strcmp(name, "speed") == 0)) {
+        const char *val;
+        char *ep;
+        long n;
+        if (*pos + 1 >= ntoks) return -1;
+        val = toks[++(*pos)];
+        errno = 0;
+        n = strtol(val, &ep, 10);
+        if (errno || *ep != '\0' || n < 0) return -1;
+        if (strcmp(name, "min") == 0) { t->c_cc[VMIN] = (cc_t)n; *changed = 1; }
+        else if (strcmp(name, "time") == 0) { t->c_cc[VTIME] = (cc_t)n; *changed = 1; }
+        else if (strcmp(name, "speed") == 0 || strcmp(name, "ispeed") == 0 || strcmp(name, "ospeed") == 0) {
+            speed_t sp = num_to_baud(n);
+            if (sp == (speed_t)-1) { cu_error(0, 0, "invalid speed '%s'", val); return -1; }
+            if (strcmp(name, "speed") == 0) { cfsetispeed(t, sp); cfsetospeed(t, sp); }
+            else if (strcmp(name, "ispeed") == 0) cfsetispeed(t, sp);
+            else cfsetospeed(t, sp);
+            *changed = 1;
+        } else {
+#ifdef TIOCSWINSZ
+            struct winsize ws;
+            if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) != 0) { cu_error(0, errno, "cannot get window size"); return -1; }
+            if (strcmp(name, "rows") == 0) ws.ws_row = (unsigned short)n;
+            else ws.ws_col = (unsigned short)n;
+            if (ioctl(STDIN_FILENO, TIOCSWINSZ, &ws) != 0) { cu_error(0, errno, "cannot set window size"); return -1; }
+#else
+            (void)n;
+            cu_error(0, 0, "window size not supported");
+            return -1;
+#endif
+        }
+        return 0;
+    }
+    if (!neg && isdigit((unsigned char)name[0])) {
+        char *ep;
+        long n = strtol(name, &ep, 10);
+        speed_t sp;
+        if (*ep != '\0') return -1;
+        sp = num_to_baud(n);
+        if (sp == (speed_t)-1) { cu_error(0, 0, "invalid speed '%s'", name); return -1; }
+        cfsetispeed(t, sp);
+        cfsetospeed(t, sp);
+        *changed = 1;
+        return 0;
+    }
+    cu_error(0, 0, "invalid argument '%s'", tok);
+    return -1;
+}
+
+int main(int argc, char **argv)
+{
+    int show_all = 0, show_g = 0, had_ops;
+    int i, rc = 0, changed = 0;
+    struct termios t;
+
+    cu_init(argv[0]);
+    i = 1;
+    while (i < argc) {
+        if (strcmp(argv[i], "-a") == 0) { show_all = 1; i++; }
+        else if (strcmp(argv[i], "-g") == 0) { show_g = 1; i++; }
+        else if (strcmp(argv[i], "--") == 0) { i++; break; }
+        else break;
+    }
+    had_ops = (i < argc);
+    if (tcgetattr(STDIN_FILENO, &t) != 0) {
+        cu_error(1, errno, "standard input");
+        return 1;
+    }
+    for (; i < argc; i++) {
+        char *copy = cu_xstrdup(argv[i]);
+        char **toks = NULL;
+        int ntoks = 0, cap = 0;
+        char *p = copy;
+        while (*p) {
+            while (*p && isspace((unsigned char)*p)) p++;
+            if (!*p) break;
+            if (ntoks == cap) {
+                cap = cap ? cap * 2 : 16;
+                toks = cu_xrealloc(toks, (size_t)cap * sizeof *toks);
+            }
+            toks[ntoks++] = p;
+            while (*p && !isspace((unsigned char)*p)) p++;
+            if (*p) *p++ = '\0';
+        }
+        {
+            int pos = 0;
+            while (pos < ntoks) {
+                if (apply_token(toks, ntoks, &pos, &t, &changed) != 0) { rc = 1; pos++; }
+                pos++;
+            }
+        }
+        free(toks);
+        free(copy);
+    }
+    if (changed) {
+        if (tcsetattr(STDIN_FILENO, TCSADRAIN, &t) != 0) {
+            cu_error(1, errno, "standard input");
+            return 1;
+        }
+    }
+    if (rc != 0) return rc;
+    if (show_all) print_all(&t);
+    else if (show_g) print_g(&t);
+    else if (!had_ops) printf("speed %d baud;\n", get_baud(&t));
+    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); return 1; }
+    return 0;
+}

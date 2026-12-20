@@ -1,0 +1,331 @@
+#include "cu.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+struct otype {
+    char kind;
+    int size;
+};
+
+static struct otype types[32];
+static int ntypes;
+static char addr_base = 'o';
+static int verbose_flag, status;
+
+static const char *ascii_names[128] = {
+    "nul", "soh", "stx", "etx", "eot", "enq", "ack", "bel",
+    "bs", "ht", "nl", "vt", "ff", "cr", "so", "si",
+    "dle", "dc1", "dc2", "dc3", "dc4", "nak", "syn", "etb",
+    "can", "em", "sub", "esc", "fs", "gs", "rs", "us",
+    "sp"
+};
+
+static int add_type(char kind, int size)
+{
+    if (ntypes >= (int)(sizeof types / sizeof types[0])) return -1;
+    if (kind == 'a' || kind == 'c') {
+        if (size == 0) size = 1;
+        if (size != 1) return -1;
+    } else if (kind == 'f') {
+        if (size == 0) size = 8;
+        if (size != 4 && size != 8) return -1;
+    } else if (kind == 'd' || kind == 'o' || kind == 'u' || kind == 'x') {
+        if (size == 0) size = 4;
+        if (size != 1 && size != 2 && size != 4 && size != 8) return -1;
+    } else {
+        return -1;
+    }
+    types[ntypes].kind = kind;
+    types[ntypes].size = size;
+    ntypes++;
+    return 0;
+}
+
+static int parse_type_string(const char *s)
+{
+    const char *p = s;
+    while (*p) {
+        char kind = *p++;
+        int size = 0;
+        if (!strchr("acdfoux", kind)) return -1;
+        if (*p >= '0' && *p <= '9') {
+            while (*p >= '0' && *p <= '9') { size = size * 10 + (*p - '0'); p++; }
+        }
+        if (add_type(kind, size) != 0) return -1;
+    }
+    return 0;
+}
+
+static int parse_count(const char *s, unsigned long long *out)
+{
+    char *end;
+    unsigned long long v;
+    if (!s || !*s) return -1;
+    errno = 0;
+    v = strtoull(s, &end, 0);
+    if (errno || end == s) return -1;
+    if (*end == 'b' || *end == 'B') { v *= 512ULL; end++; }
+    else if (*end == 'k' || *end == 'K') { v *= 1024ULL; end++; }
+    else if (*end == 'm' || *end == 'M') { v *= 1024ULL * 1024ULL; end++; }
+    if (*end != '\0') return -1;
+    *out = v;
+    return 0;
+}
+
+static void print_addr(unsigned long long addr, int width, int blank)
+{
+    if (addr_base == 'n') return;
+    if (blank) {
+        int i;
+        for (i = 0; i < width; i++) putchar(' ');
+        return;
+    }
+    switch (addr_base) {
+    case 'd': printf("%0*llu", width, addr); break;
+    case 'x': printf("%0*llx", width, addr); break;
+    default: printf("%0*llo", width, addr); break;
+    }
+}
+
+static int addr_width(void)
+{
+    if (addr_base == 'x') return 6;
+    return 7;
+}
+
+static void print_field(const struct otype *t, const unsigned char *data, size_t avail, size_t off)
+{
+    unsigned char tmp[8];
+    memset(tmp, 0, sizeof tmp);
+    {
+        size_t n = (off < avail) ? (avail - off) : 0;
+        if (n > (size_t)t->size) n = (size_t)t->size;
+        memcpy(tmp, data + off, n);
+    }
+    if (t->kind == 'c') {
+        unsigned char c = tmp[0];
+        const char *esc = NULL;
+        char buf[16];
+        switch (c) {
+        case '\0': esc = "\\0"; break;
+        case '\a': esc = "\\a"; break;
+        case '\b': esc = "\\b"; break;
+        case '\f': esc = "\\f"; break;
+        case '\n': esc = "\\n"; break;
+        case '\r': esc = "\\r"; break;
+        case '\t': esc = "\\t"; break;
+        case '\v': esc = "\\v"; break;
+        default: break;
+        }
+        if (esc) snprintf(buf, sizeof buf, "%3s", esc);
+        else if (c >= 0x20 && c < 0x7f) snprintf(buf, sizeof buf, "%3c", c);
+        else snprintf(buf, sizeof buf, "%03o", c);
+        printf(" %s", buf);
+    } else if (t->kind == 'a') {
+        unsigned char c = tmp[0];
+        char buf[16];
+        if (c < 32) snprintf(buf, sizeof buf, "%3s", ascii_names[c]);
+        else if (c == 32) snprintf(buf, sizeof buf, "%3s", "sp");
+        else if (c == 127) snprintf(buf, sizeof buf, "%3s", "del");
+        else if (c >= 33 && c < 127) snprintf(buf, sizeof buf, "%3c", c);
+        else snprintf(buf, sizeof buf, "%03o", c);
+        printf(" %s", buf);
+    } else if (t->kind == 'f') {
+        if (t->size == 4) {
+            float f;
+            memcpy(&f, tmp, 4);
+            printf(" %15.7e", (double)f);
+        } else {
+            double d;
+            memcpy(&d, tmp, 8);
+            printf(" %23.14e", d);
+        }
+    } else {
+        uint64_t v = 0;
+        size_t k;
+        for (k = 0; k < (size_t)t->size; k++) v |= ((uint64_t)tmp[k]) << (8 * k);
+        if (t->kind == 'x') {
+            printf(" %0*" PRIx64, 2 * t->size, v);
+        } else if (t->kind == 'o') {
+            int w = (8 * t->size + 2) / 3;
+            printf(" %0*" PRIo64, w, v);
+        } else if (t->kind == 'u') {
+            static const int widths[4] = { 3, 5, 10, 20 };
+            int w = widths[t->size == 1 ? 0 : t->size == 2 ? 1 : t->size == 4 ? 2 : 3];
+            printf(" %*" PRIu64, w, v);
+        } else {
+            int64_t sv;
+            static const int widths[4] = { 4, 6, 11, 20 };
+            int w = widths[t->size == 1 ? 0 : t->size == 2 ? 1 : t->size == 4 ? 2 : 3];
+            sv = (int64_t)v;
+            if (t->size < 8) {
+                uint64_t signbit = 1ULL << (8 * t->size - 1);
+                if (v & signbit) {
+                    uint64_t mask = (1ULL << (8 * t->size)) - 1;
+                    sv = (int64_t)(v | ~mask);
+                }
+            }
+            printf(" %*" PRId64, w, sv);
+        }
+    }
+}
+
+struct reader {
+    char **files;
+    int nfiles, idx;
+    int fd;
+    unsigned long long skip;
+    unsigned long long limit; /* remaining bytes, ULLONG_MAX = unlimited */
+};
+
+static int open_next(struct reader *r)
+{
+    while (r->idx < r->nfiles) {
+        const char *path = r->files[r->idx++];
+        if (strcmp(path, "-") == 0) { r->fd = STDIN_FILENO; return 0; }
+        r->fd = open(path, O_RDONLY);
+        if (r->fd >= 0) return 0;
+        cu_error(0, errno, "%s", path);
+        status = 1;
+    }
+    r->fd = -1;
+    return -1;
+}
+
+static size_t read_block(struct reader *r, unsigned char *buf)
+{
+    size_t got = 0;
+    while (got < 16) {
+        ssize_t n;
+        if (r->limit == 0) break;
+        if (r->fd < 0 && open_next(r) != 0) break;
+        n = read(r->fd, buf + got, 16 - got);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            cu_error(0, errno, "read error");
+            status = 1;
+            r->fd = -1;
+            continue;
+        }
+        if (n == 0) {
+            if (r->fd != STDIN_FILENO) close(r->fd);
+            r->fd = -1;
+            continue;
+        }
+        got += (size_t)n;
+        if (r->limit != (unsigned long long)-1) r->limit -= (unsigned long long)n;
+    }
+    return got;
+}
+
+int main(int argc, char **argv)
+{
+    int opt;
+    unsigned long long skip = 0, limit = (unsigned long long)-1;
+    struct reader r;
+    unsigned char block[16], prev[16];
+    size_t prevlen = 0, blen;
+    unsigned long long total = 0;
+    int starred = 0;
+
+    cu_init(argv[0]);
+    while ((opt = getopt(argc, argv, "A:j:N:t:vbcdosx")) != -1) {
+        switch (opt) {
+        case 'A':
+            if (strlen(optarg) != 1 || !strchr("doxn", optarg[0])) {
+                cu_error(2, 0, "invalid address base '%s'", optarg);
+                return 2;
+            }
+            addr_base = optarg[0];
+            break;
+        case 'j':
+            if (parse_count(optarg, &skip) != 0) { cu_error(2, 0, "invalid skip '%s'", optarg); return 2; }
+            break;
+        case 'N':
+            if (parse_count(optarg, &limit) != 0) { cu_error(2, 0, "invalid count '%s'", optarg); return 2; }
+            break;
+        case 't':
+            if (parse_type_string(optarg) != 0) { cu_error(2, 0, "invalid type string '%s'", optarg); return 2; }
+            break;
+        case 'v': verbose_flag = 1; break;
+        case 'b': add_type('o', 1); break;
+        case 'c': add_type('c', 1); break;
+        case 'd': add_type('u', 2); break;
+        case 'o': add_type('o', 2); break;
+        case 's': add_type('d', 2); break;
+        case 'x': add_type('x', 2); break;
+        default: return 2;
+        }
+    }
+    if (ntypes == 0) add_type('o', 2);
+    if (optind == argc) {
+        static char *stdin_args[] = { "-", NULL };
+        r.files = stdin_args;
+        r.nfiles = 1;
+    } else {
+        r.files = &argv[optind];
+        r.nfiles = argc - optind;
+    }
+    r.idx = 0;
+    r.fd = -1;
+    r.skip = skip;
+    r.limit = limit;
+
+    /* Skip bytes across input files. */
+    while (r.skip > 0) {
+        unsigned char tmp[16];
+        size_t want = r.skip < 16 ? (size_t)r.skip : 16;
+        ssize_t nread;
+        if (r.fd < 0 && open_next(&r) != 0) break;
+        nread = read(r.fd, tmp, want);
+        if (nread <= 0) {
+            if (nread < 0 && errno == EINTR) continue;
+            if (nread < 0) { cu_error(0, errno, "read error"); status = 1; }
+            if (r.fd != STDIN_FILENO) close(r.fd);
+            r.fd = -1;
+            continue;
+        }
+        r.skip -= (unsigned long long)nread;
+    }
+
+    for (;;) {
+        int t;
+        blen = read_block(&r, block);
+        if (blen == 0) break;
+        if (!verbose_flag && prevlen == blen && memcmp(prev, block, blen) == 0) {
+            if (!starred) { fputs("*\n", stdout); starred = 1; }
+            total += blen;
+            continue;
+        }
+        starred = 0;
+        memcpy(prev, block, blen);
+        prevlen = blen;
+        for (t = 0; t < ntypes; t++) {
+            const struct otype *ty = &types[t];
+            size_t off;
+            if (t == 0) {
+                if (addr_base != 'n') {
+                    print_addr(total, addr_width(), 0);
+                }
+            } else {
+                if (addr_base != 'n') print_addr(total, addr_width(), 1);
+            }
+            for (off = 0; off < blen; off += (size_t)ty->size)
+                print_field(ty, block, blen, off);
+            putchar('\n');
+        }
+        total += blen;
+    }
+    if (addr_base != 'n') {
+        print_addr(total, addr_width(), 0);
+        putchar('\n');
+    }
+    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+    return status;
+}
