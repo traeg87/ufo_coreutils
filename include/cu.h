@@ -9,6 +9,15 @@
 #include <sys/stat.h>
 #include <stdbool.h>
 
+/* Portable names for the nanosecond timestamp fields of struct stat. */
+#if defined(__APPLE__)
+#define CU_ST_ATIM(st) ((st)->st_atimespec)
+#define CU_ST_MTIM(st) ((st)->st_mtimespec)
+#else
+#define CU_ST_ATIM(st) ((st)->st_atim)
+#define CU_ST_MTIM(st) ((st)->st_mtim)
+#endif
+
 extern const char *cu_prog;
 
 void cu_init(const char *argv0);

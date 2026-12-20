@@ -106,9 +106,9 @@ static int copy_metadata(const char *dst, int fd, const struct stat *sst, const 
         if (fchown(fd, sst->st_uid, sst->st_gid) != 0) { /* best effort */ }
         {
             struct timespec ts[2];
-            ts[0] = sst->st_atim;
-            ts[1] = sst->st_mtim;
-            futimens(fd, ts);
+            ts[0] = CU_ST_ATIM(sst);
+            ts[1] = CU_ST_MTIM(sst);
+            if (futimens(fd, ts) != 0) { /* best effort */ }
         }
     } else {
         if (chmod(dst, sst->st_mode & 07777) != 0) {
@@ -118,8 +118,8 @@ static int copy_metadata(const char *dst, int fd, const struct stat *sst, const 
         if (chown(dst, sst->st_uid, sst->st_gid) != 0) { /* best effort */ }
         {
             struct timespec ts[2];
-            ts[0] = sst->st_atim;
-            ts[1] = sst->st_mtim;
+            ts[0] = CU_ST_ATIM(sst);
+            ts[1] = CU_ST_MTIM(sst);
             if (utimensat(AT_FDCWD, dst, ts, 0) != 0) {
                 cu_error(0, errno, "preserving times for '%s'", dst);
                 return -1;

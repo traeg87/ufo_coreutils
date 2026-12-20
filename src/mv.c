@@ -121,11 +121,11 @@ static int copy_tree(const char *src, const char *dst, const struct stat *sst)
             free(s2); free(d2);
         }
         closedir(d);
-        chmod(dst, sst->st_mode & 07777);
+        if (chmod(dst, sst->st_mode & 07777) != 0) { /* best effort */ }
         {
             struct timespec ts[2];
-            ts[0] = sst->st_atim; ts[1] = sst->st_mtim;
-            utimensat(AT_FDCWD, dst, ts, 0);
+            ts[0] = CU_ST_ATIM(sst); ts[1] = CU_ST_MTIM(sst);
+            if (utimensat(AT_FDCWD, dst, ts, 0) != 0) { /* best effort */ }
         }
         return rc;
     }
@@ -149,12 +149,12 @@ static int copy_tree(const char *src, const char *dst, const struct stat *sst)
             if (cu_write_all(dfd, buf, (size_t)n) < 0) { cu_error(0, errno, "write '%s'", dst); rc = -1; break; }
         }
         close(sfd);
-        fchmod(dfd, sst->st_mode & 07777);
-        fchown(dfd, sst->st_uid, sst->st_gid);
+        if (fchmod(dfd, sst->st_mode & 07777) != 0) { /* best effort */ }
+        if (fchown(dfd, sst->st_uid, sst->st_gid) != 0) { /* best effort */ }
         {
             struct timespec ts[2];
-            ts[0] = sst->st_atim; ts[1] = sst->st_mtim;
-            futimens(dfd, ts);
+            ts[0] = CU_ST_ATIM(sst); ts[1] = CU_ST_MTIM(sst);
+            if (futimens(dfd, ts) != 0) { /* best effort */ }
         }
         if (close(dfd) != 0) { cu_error(0, errno, "close '%s'", dst); rc = -1; }
         return rc;

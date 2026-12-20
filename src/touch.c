@@ -107,8 +107,8 @@ int main(int argc, char **argv)
             cu_error(1, errno, "%s", ref_file);
             return 1;
         }
-        base[0] = st.st_atim;
-        base[1] = st.st_mtim;
+        base[0] = CU_ST_ATIM(&st);
+        base[1] = CU_ST_MTIM(&st);
         have_base = 1;
     } else if (time_str) {
         struct timespec ts;

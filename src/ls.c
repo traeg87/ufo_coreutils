@@ -8,7 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(__linux__) || defined(__GLIBC__)
 #include <sys/sysmacros.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -41,9 +43,9 @@ static char *join_path(const char *dir, const char *name)
 
 static time_t entry_time(const struct stat *st)
 {
-    if (time_field == 1) return st->st_atime;
+    if (time_field == 1) return CU_ST_ATIM(st).tv_sec;
     if (time_field == 2) return st->st_ctime;
-    return st->st_mtime;
+    return CU_ST_MTIM(st).tv_sec;
 }
 
 static int name_compare(const char *a, const char *b)
