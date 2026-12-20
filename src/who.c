@@ -7,7 +7,14 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#ifndef CU_HAVE_UTMPX
+#define CU_HAVE_UTMPX 0
+#endif
+#if CU_HAVE_UTMPX
 #include <utmpx.h>
+#else
+#include <utmp.h>
+#endif
 
 /* Some libcs hide the less common utmpx type constants under strict POSIX
  * feature macros; the numeric values are the traditional ones. */
@@ -96,6 +103,7 @@ static void format_time(time_t t, char *buf, size_t cap)
     else snprintf(buf, cap, "?");
 }
 
+#if CU_HAVE_UTMPX
 static void print_user(const struct utmpx *u)
 {
     char tbuf[64];
@@ -155,6 +163,74 @@ static int want_type(short type)
     return 0;
 }
 
+#else /* !CU_HAVE_UTMPX: OpenBSD-style utmp.h with no type/pid fields */
+static void legacy_user(const struct utmp *u)
+{
+    char tbuf[64], line[256], user[256];
+    copy_field(line, sizeof line, u->ut_line, sizeof u->ut_line);
+    copy_field(user, sizeof user, u->ut_name, sizeof u->ut_name);
+    format_time(u->ut_time, tbuf, sizeof tbuf);
+    printf("%-8s ", user);
+    if (opt_T) printf("%c ", tty_state(line));
+    printf("%-12s %-16s", line, tbuf);
+    if (opt_u) {
+        char ibuf[32];
+        idle_string(line, ibuf, sizeof ibuf);
+        printf(" %-6s %-8s", ibuf, "");
+    }
+    if (u->ut_host[0] != '\0') {
+        char host[256];
+        copy_field(host, sizeof host, u->ut_host, sizeof u->ut_host);
+        printf(" (%s)", host);
+    }
+    putchar('\n');
+}
+
+static int legacy_main(const char *file, const char *ttyline, int have_tty)
+{
+    const char *path = file ? file : "/var/run/utmp";
+    FILE *fp = fopen(path, "r");
+    struct utmp u;
+    int count = 0, first = 1;
+    int any_special = opt_boot || opt_dead || opt_login || opt_proc ||
+                      opt_run || opt_time;
+
+    if (!fp && file) {
+        cu_error(1, errno, "%s", file);
+        return 1;
+    }
+    if (opt_q) {
+        while (fp && fread(&u, sizeof u, 1, fp) == 1) {
+            char user[256], line[256];
+            if (!u.ut_name[0] || !u.ut_line[0]) continue;
+            copy_field(user, sizeof user, u.ut_name, sizeof u.ut_name);
+            copy_field(line, sizeof line, u.ut_line, sizeof u.ut_line);
+            if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) continue;
+            if (!first) putchar(' ');
+            fputs(user, stdout);
+            first = 0;
+            count++;
+        }
+        printf("\n# users=%d\n", count);
+        if (fp) fclose(fp);
+        if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); return 1; }
+        return status;
+    }
+    if (opt_H) print_header();
+    while (fp && fread(&u, sizeof u, 1, fp) == 1) {
+        char line[256];
+        if (!u.ut_name[0] || !u.ut_line[0]) continue;
+        copy_field(line, sizeof line, u.ut_line, sizeof u.ut_line);
+        if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) continue;
+        if (any_special && !opt_all) continue;
+        legacy_user(&u);
+    }
+    if (fp) fclose(fp);
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); return 1; }
+    return status;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     int opt;
@@ -203,6 +279,9 @@ int main(int argc, char **argv)
             have_tty = 1;
         }
     }
+#if !CU_HAVE_UTMPX
+    return legacy_main(file, ttyline, have_tty);
+#else
     if (file) {
 #if CU_HAVE_UTMPXNAME
         if (utmpxname(file) != 0) {
@@ -268,4 +347,5 @@ int main(int argc, char **argv)
     endutxent();
     if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); return 1; }
     return status;
+#endif
 }

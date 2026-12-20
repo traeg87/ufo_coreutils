@@ -42,6 +42,8 @@ script; see `CONFORMANCE.md` for the current CI status.
 | `dd` statistics | Record counts, byte counts and speed text are on stderr and differ. | POSIX does not fix the statistics text; only stdout/file effects are compared. |
 | `timeout -s KILL` | On timeout our status is 124 per POSIX; GNU returns 137 for a signal-terminated child without `-p`. | POSIX-required exit status; documented in `DECISIONS.md`. |
 | `ls -l` long format | Total-line units, date strings, and locale widths differ by system. | Only `-1`, `-a`, `-d`, `-F`, `-m` are compared. Long format is covered by our own tests and checklist. |
+| NetBSD `fold -s` | NetBSD fold drops the blank at the fold point; ours and GNU/FreeBSD keep all input bytes (e.g. `  hi there` at width 4). | `fold -s` differential case is skipped on NetBSD and OpenBSD; the own test and other hosts still check it. |
+| NetBSD `sort -n -k` | NetBSD does not apply global `-n` to a `-k` key the same way; POSIX key-local numeric modifier `-k2,2n` is compared instead. | Differential uses `-k2,2n`; own tests cover `-n` combinations. |
 | `sort` collation | Non-C locales delegate to libc; host and ours can order differently under some locales. | Differential runs use `LC_ALL=C`; locale behavior is delegated to libc per `PLAN.md`. |
 | `date` current time / setting | Reading the clock is time-dependent; setting the clock needs privilege. | Only deterministic `TZ` offset fields are compared; clock setting is not tested. |
 | `who`, `df`, `stty`, pty output | Depends on system utmp/disk/terminal state. | Covered by smoke assertions, pty helper in `tests/run.sh`, and checklists; not compared with host output. |

@@ -9,10 +9,11 @@ with no GNU/Linux-only API required for correctness.
   - `_POSIX_C_SOURCE=202405L` and falls back to `200809L` if the headers reject it.
   - `_XOPEN_SOURCE=800`, then `700`, if needed for `realpath`/`sync` visibility.
   - `-D_FILE_OFFSET_BITS=64` for 32-bit systems; omitted if unsupported.
-  - `utmpx` extensions used by `who`: `ut_exit` field names (`e_termination` or
-    glibc's `__e_termination`), `ut_host` presence, and link-visible `utmpxname`.
-    The results are recorded as `CU_UT_EXIT_FIELDS`, `CU_HAVE_UT_HOST` and
-    `CU_HAVE_UTMPXNAME` in `config.mk` (`FEATURES`).
+  - `utmpx` support used by `who`: `<utmpx.h>` and `struct utmpx.ut_type`
+    (`CU_HAVE_UTMPX`), `ut_exit` field names (`e_termination` or glibc's
+    `__e_termination`), `ut_host` presence, and link-visible `utmpxname`.
+    The results are recorded as `CU_HAVE_UTMPX`, `CU_UT_EXIT_FIELDS`,
+    `CU_HAVE_UT_HOST` and `CU_HAVE_UTMPXNAME` in `config.mk` (`FEATURES`).
 - `build.sh` and `Makefile` use POSIX `sh` and POSIX `make` syntax.
 - Compiler flags: `-std=c17 -D_POSIX_C_SOURCE=... -D_XOPEN_SOURCE=... $LFS -Iinclude
   -O2 -g -Wall -Wextra -Wpedantic` (plus `-Werror` when `WERROR=1`).
@@ -31,6 +32,7 @@ platform encoding:
 | Device number decoding for `ls -l` | `src/ls.c` | `<sys/sysmacros.h>` `major()`/`minor()` on Linux/glibc/musl. FreeBSD, macOS and other BSDs use `dev_major()`/`dev_minor()` decoding with the platform's `dev_t` layout, because those headers hide `major()`/`minor()` under strict POSIX macros. |
 | Window size (`rows`/`cols`, `ls` columns) | `src/stty.c`, `src/ls.c` | `#ifdef TIOCGWINSZ` / `TIOCSWINSZ`; otherwise `COLUMNS` or 80 columns / unsupported report. |
 | Optional termios flags and control characters | `src/stty.c` | `OLCUC`, `IMAXBEL`, `IUTF8`, `VEOL2`, `VRPRNT`, `VDISCARD`, `VWERASE`, `VLNEXT`, `VREPRINT`, `ECHOCTL`, `ECHOKE`, `IXANY`, high baud rates (`B57600`, ...) are compiled only when defined. |
+| Systems without `utmpx` (OpenBSD) | `src/who.c` | When `<utmpx.h>`/`struct utmpx` is unavailable, configure leaves `CU_HAVE_UTMPX=0`; `who` includes `<utmp.h>` and reads `struct utmp` records directly (`ut_line`, `ut_name`, `ut_host`, `ut_time`). Default, `-q`, `-m`, `-H`, `-T`, `-u` and alternate files work; record-type options (`-b/-d/-l/-p/-r/-t`, `-a` special types) have no type information and print no typed records. |
 | Alternate utmp file (`who file`) | `src/who.c` | Configure probes for a linkable `utmpxname()` (`CU_HAVE_UTMPXNAME`); where absent, `who file` reports "not supported". `ut_user`/`ut_line`/`ut_host` sizes use `sizeof` the struct fields, not `UT_*SIZE` macros. |
 | `utmpx` exit-status fields | `src/who.c` | Configure probes for `ut_exit.e_termination`/`e_exit` (`CU_UT_EXIT_FIELDS=1`) or glibc's `__e_termination`/`__e_exit` (`=2`). macOS and FreeBSD expose neither under strict POSIX macros, so the exit field is omitted there. |
 | `utmpx` host field | `src/who.c` | Configure probes for `ut_host` (`CU_HAVE_UT_HOST`). FreeBSD hides `ut_host` under strict POSIX macros; host display is omitted there. |
@@ -57,8 +59,9 @@ platform encoding:
   terminal were exercised on a pseudo-terminal via Python's `pty` module; the same
   checks are in `tests/run.sh` when `python3` is available.
 - The CI matrix in `.github/workflows/ci.yml` builds and runs the suite on Linux
-  gcc, Linux clang, 32-bit Linux, Alpine/musl, ASan/UBSan, macOS, and FreeBSD; all
-  seven jobs pass. Check the repository Actions page for the latest run.
+  gcc, Linux clang, 32-bit Linux, Linux arm64, Alpine/musl, ASan/UBSan, macOS,
+  FreeBSD, NetBSD, OpenBSD and big-endian s390x (qemu-user). Check the repository
+  Actions page for the latest run.
 
 ## Known porting risks
 

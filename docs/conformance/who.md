@@ -22,4 +22,12 @@ This is a group-level checklist, not a line-by-line SHALL traceability matrix.
 
 ## Variations and limits
 
-None beyond POSIX-permitted choices noted in DECISIONS.md.
+- On systems with `<utmpx.h>` (Linux, macOS, FreeBSD, NetBSD), entries come from
+  `getutxent()` and the full record-type options work.
+- On systems without `<utmpx.h>` (OpenBSD), configure sets `CU_HAVE_UTMPX=0` and
+  `who` reads `<utmp.h>` `struct utmp` records directly. Only `ut_line`, `ut_name`,
+  `ut_host` and `ut_time` exist there, so record-type options (`-b`, `-d`, `-l`,
+  `-p`, `-r`, `-t` and the type-specific part of `-a`) cannot classify records and
+  print none; `-H`, `-q`, `-m`, `-T`, `-u` and an alternate file work.
+- Idle time and terminal state are derived from `/dev/<line>` as on other systems.
+- POSIX-permitted choices are noted in DECISIONS.md.

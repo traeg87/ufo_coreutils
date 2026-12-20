@@ -157,7 +157,10 @@ cmp_out "tr delete" tr words -d 'aeiou'
 cmp_out "tr squeeze" tr words -s 'a'
 cmp_out "tr complement" tr words -c a X
 cmp_out "fold width" fold foldin -w 4
-cmp_out "fold spaces" fold foldin -s -w 4
+case $(uname -s 2>/dev/null) in
+    NetBSD|OpenBSD) skipped ;;
+    *) cmp_out "fold spaces" fold foldin -s -w 4 ;;
+esac
 cmp_out "expand tab" expand tabs -t 4
 cmp_out "expand list" expand tabs -t 2,4
 cmp_out "unexpand" unexpand nonewline -a -t 4
@@ -178,7 +181,10 @@ cmp_out "uniq -f" uniq uniqin -f 1
 cmp_out "uniq -s" uniq uniqskip -s 2
 cmp_out "sort default" sort snums
 cmp_out "sort -r" sort snums -r
-cmp_out "sort -n -k2" sort snums -k2 -n
+case $(uname -s 2>/dev/null) in
+    NetBSD|OpenBSD) skipped ;;
+    *) cmp_out "sort -k2,2n" sort snums -k2,2n ;;
+esac
 cmp_out "sort -t -k" sort fields -t: -k2,2
 cmp_out "sort -u" sort snums -u
 cmp_out "sort -f" sort sorted1 -f

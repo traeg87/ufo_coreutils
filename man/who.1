@@ -15,7 +15,9 @@ display who is on the system. This utility implements the POSIX.1-2024 interface
 .PP
 Diagnostics are written to standard error using implementation-defined wording, prefixed with the invoked command name.
 .SH NOTES
-None beyond POSIX-permitted choices noted in DECISIONS.md.
+On systems without <utmpx.h> (OpenBSD), who reads <utmp.h> struct utmp records directly; record-type options have no type information there.
+.PP
+POSIX-permitted choices are noted in DECISIONS.md.
 .PP
 This is a clean-room POSIX.1-2024 implementation. POSIX-permitted choices and implementation notes are recorded in docs/DECISIONS.md and docs/conformance/who.md in the source distribution.
 .SH SEE ALSO

@@ -48,6 +48,14 @@ fi
 PFLAGS="-std=c17 -D_POSIX_C_SOURCE=$PX $XOPEN_DEF $LFS"
 FEATURES=
 
+cat > "$TMP/utmpx.c" <<'EOF0'
+#include <utmpx.h>
+int main(void) { struct utmpx u; return (int)u.ut_type; }
+EOF0
+if "$CC" $PFLAGS -c "$TMP/utmpx.c" -o "$TMP/probe.o" >/dev/null 2>&1; then
+    FEATURES="$FEATURES -DCU_HAVE_UTMPX=1"
+fi
+
 cat > "$TMP/ut_exit.c" <<'EOF'
 #include <utmpx.h>
 int main(void) { struct utmpx u; u.ut_exit.e_termination = 0; u.ut_exit.e_exit = 0; return 0; }
