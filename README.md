@@ -69,9 +69,10 @@ Local verification on Fedora Linux (gcc 16.2.1, glibc): `WERROR=1 sh ./build.sh`
 `sh tests/differential.sh` (129/129) pass. An ASan/UBSan build with leak detection
 also passes `tests/run.sh`. A separate local check read and seeked a 3 GiB sparse
 file with `wc`, `head` and `tail`. The CI workflow in
-`.github/workflows/ci.yml` runs the suite on Linux gcc/clang, 32-bit, musl,
-sanitizers, macOS, and FreeBSD. See `CONFORMANCE.md` for exactly what is and is not
-verified.
+`.github/workflows/ci.yml` runs the suite on Linux gcc/clang, 32-bit, arm64, musl,
+sanitizers, macOS, FreeBSD, NetBSD, OpenBSD and big-endian s390x via qemu-user;
+all eleven jobs pass at the 1.0 release. See `CONFORMANCE.md` for exactly what is
+and is not verified.
 
 ## Documentation
 

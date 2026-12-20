@@ -10,8 +10,9 @@ requirement-group traceability, not a sentence-by-sentence SHALL extraction.
 
 - All 67 executables build with `-std=c17 -Wall -Wextra -Wpedantic -Werror` under
   `_POSIX_C_SOURCE=202405L _XOPEN_SOURCE=800` on Fedora Linux (gcc 16.2.1, glibc).
-  The same build is run in CI on Linux gcc/clang, 32-bit, musl, ASan/UBSan, macOS,
-  and FreeBSD (see `.github/workflows/ci.yml`). All seven CI jobs pass.
+  The same build is run in CI on Linux gcc/clang, 32-bit, arm64, musl,
+  ASan/UBSan, macOS, FreeBSD, NetBSD, OpenBSD and big-endian s390x via qemu-user
+  (see `.github/workflows/ci.yml`). All eleven CI jobs pass at the 1.0 release.
 - `tests/run.sh` passes 383/383 assertions. Every one of the 66 POSIX utilities
   plus `[` has direct tests (the pty checks for `tty`, `stty` and `nohup` run when
   `python3` is available; most `stty` coverage is there).
@@ -95,9 +96,9 @@ requirement-group traceability, not a sentence-by-sentence SHALL extraction.
   permission cases that depend on special ACL or mount options.
 - The pty checks are skipped when `python3` is not installed; the fuzz harness is
   deterministic and not coverage-guided.
-- No platform other than Linux glibc/gcc has been verified locally. CI build and
-  test results for the other platforms are recorded in the repository Actions
-  page and are not baked into this file.
+- Local verification is Linux glibc/gcc only. CI builds and runs the harnesses on
+  the other platforms listed above; OpenBSD uses the direct `utmp.h` fallback in
+  `who` (no record-type data there).
 - Differential comparison covers the listed cases, not every utility/option pair.
   Diagnostic wording is not claimed to match GNU or any other implementation
   (POSIX leaves wording unspecified).

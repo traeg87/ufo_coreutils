@@ -12,8 +12,10 @@ when the host reference tool is missing.
 - Result: **129 passed, 0 failed, 0 skipped**.
 - Locale/timezone: `LC_ALL=C`, `TZ=UTC0` for both sides.
 
-Remaining checks run in CI on the platform's host tools when the workflow runs the
-script; see `CONFORMANCE.md` for the current CI status.
+CI runs the script on Linux (gcc, clang, 32-bit, arm64, sanitizers), macOS,
+FreeBSD, NetBSD and OpenBSD. It is not run on Alpine/musl (BusyBox host tools)
+or the qemu s390x job (where `uname -m` reports the emulated target). All of those
+CI jobs pass with the triage skips listed below.
 
 ## Covered cases
 
