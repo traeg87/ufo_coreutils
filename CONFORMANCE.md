@@ -10,39 +10,65 @@ Utilities, but it is **not certified** and the full requirement audit described 
   `_POSIX_C_SOURCE=202405L _XOPEN_SOURCE=800` on Fedora Linux (gcc 16.2.1, glibc).
   The same build is run in CI on Linux gcc/clang, 32-bit, musl, ASan/UBSan, macOS,
   and FreeBSD (see `.github/workflows/ci.yml`). All seven CI jobs pass.
-- `tests/run.sh` passes 138/138 assertions. Coverage includes:
+- `tests/run.sh` passes 383/383 assertions. Every one of the 66 POSIX utilities
+  plus `[` has direct tests (the pty checks for `tty`, `stty` and `nohup` run when
+  `python3` is available; most `stty` coverage is there).
+- The tests cover:
   - basics: `true`, `false`, `echo`, `printf`, `pwd`, `basename`, `dirname`,
     `uname`, `id`, `env`, `timeout`;
   - text I/O and text tools: `cat`, `tee`, `wc`, `head`, `tail`, `tsort`, `cmp`,
     `cksum`, `comm`, `cut`, `paste`, `uniq`, `fold`, `expand`, `unexpand`, `tr`,
     `split`, `nl`, `od`, `expr`, `test`/`[`, `join`, `sort`, `pr`, `csplit`, `dd`;
   - files: `cp`, `mv`, `ln`, `link`, `rm`, `unlink`, `mkdir`, `rmdir`, `chmod`,
-    `touch`, `mkfifo`, `pathchk`, `readlink`, `realpath`;
-  - disk/time/terminal/session: `date`, `df`, `du`, `ls`, `who`;
-  - gap-closure checks for `echo` escapes, `printf` `%b`/character constants,
-    `nl -l`, `od -a`/`-w`/offset, `pr -e`/`-i`/`-n`, `csplit` escaped delimiters and
-    repeats, `sort -m`, `dd` EBCDIC/block conversions, `df -P`/`-t`, `tail -f` on
-    pipes, `ls` column layout, `ln -L`/`-P`, and `touch -d`.
+    `chgrp`, `chown`, `touch`, `mkfifo`, `pathchk`, `readlink`, `realpath`;
+  - disk/time/terminal/session: `date`, `df`, `du`, `ls`, `who`, `kill`, `sleep`,
+    `sync`, `tty`, `nice`, `nohup`, `logname`;
+  - options: `ls` (`-R -t -i -s -n -q -u -c -k -x -r -S -C -m -F -p` and `-l` total
+    rules), `head` negative count, `tail -c +`, `tail -r`, `cut -b/-s`, `paste -s`,
+    `comm -23`, `fold -s` (host-compared), `expand` stop lists, `tr -c`, `uniq -f/-s`,
+    `join -t`, `sort -C/-f`, `printf` flags/escapes, `expr` operators, `test`
+    operators, `id` flags, `uname` flags, `env -i`, `touch -c/-r`, `cp -p`,
+    `mv` overwrite, `mkdir -p`, `rm -f/-r`, `readlink -n`, `realpath -e`, `df -k`,
+    `du -a`, `dd obs=/notrunc/bs=count=`, `timeout` `-s/-p`, and `who` options;
+  - error paths: missing input files for file-reading utilities, missing operands
+    and usage errors, invalid names/signals/numbers, and write errors on `/dev/full`
+    for 34 output-producing utilities;
+  - permissions: unreadable files, unreadable and read-only directories (skipped
+    when the test runs as root, because root bypasses mode bits);
+  - signals and pipes: `kill -0/-s TERM`, `kill -l`; `cat` terminates from SIGPIPE
+    when `head` closes the pipe; `timeout` propagates the child's signal (checked
+    with Python `returncode == -15`) and uses POSIX exit status 124 on timeout;
+  - binary data: NUL bytes through `wc`, `od`, `cp`, `dd`, `split`, `head`, `tail`;
+  - locales and time zones: `C` and a UTF-8 locale when available (`wc -m`, UTF-8
+    filenames), invalid-byte filenames, `TZ=UTC0`/`EST5` offsets, `date -u`;
+  - structures: symlink cycles under `chgrp -R -L`, `chown -R -L`, `cp -R`, `du`,
+    `rm -rf`; dangling symlinks with `-h` versus default mode;
+  - larger files: 2 MiB buffered reads and writes in the suite, plus a separate
+    3 GiB sparse-file check with `wc -c`, `head -c`, `tail -c`.
 - The same suite passes under AddressSanitizer/UBSan with
-  `ASAN_OPTIONS=detect_leaks=1` on Fedora Linux.
+  `ASAN_OPTIONS=detect_leaks=1` on Fedora Linux. Two sanitizer findings were fixed
+  during this verification: a UBSan `qsort(NULL, 0, ...)` call in `ls`, and an
+  unchecked write error in `id`.
 - Ad-hoc host-tool comparisons (GNU) during development covered `cksum`,
-  `od` (default, `-c`, `-a`, `-tu1 -td1 -to1 -tx2 -tx4 -td4`, `-v`, `-w8`, `-j`, XSI `+offset`),
-  `ls -1/-a/-l`, `du -s`, `csplit` (line numbers, `/re/` offsets, `%re%`, repeats),
-  `nl` (`-ba/-bt -l`), `df` formats, `sort -m`, `dd` conversions, `pr`, `who`,
-  and `touch -d`.
-- `stty -a` and `stty -g` (save/restore) were checked on a pseudo-terminal with a
-  Python `pty` helper.
+  `od` (default, `-c`, `-a`, `-tu1 -td1 -to1 -tx2 -tx4 -td4`, `-v`, `-w8`, `-j`,
+  XSI `+offset`), `ls -1/-a/-l`, `du -s`, `csplit` (line numbers, `/re/` offsets,
+  `%re%`, repeats), `nl` (`-ba/-bt -l`), `df` formats, `sort -m`, `dd` conversions,
+  `pr`, `who`, `fold -s`, and `touch -d`.
+- `tty`, `stty -a`, `stty -g` save/restore, separate `stty` operands, and `nohup`
+  with a terminal were checked on a pseudo-terminal via a Python pty helper.
 
 ## What is not verified
 
 - `docs/conformance/<utility>.md` contains requirement-group checklists for all 67
   utilities, but these are not a line-by-line SHALL traceability matrix, and every
   normative sentence has not been mapped to a test.
-- Options and edge cases not exercised by `tests/run.sh` have not been verified,
-  including: permission failures, SIGPIPE behaviour, NUL-containing input for every
-  text tool, invalid multibyte input, timezone and locale variation, large files,
-  symlink cycles, and root-only behaviour. Most utilities are covered by build check
-  only where the checklist says so.
+- Every option combination and every POSIX edge condition is not exhaustively
+  tested. Remaining gaps include: root-only behavior (setting the clock with
+  `date`, changing ownership to another user, bypassing mode bits), signals other
+  than SIGPIPE/SIGTERM in `timeout`, locales beyond C/C.UTF-8, filesystems other
+  than the local test filesystem, very large regular (non-sparse) files, and
+  permission cases that depend on special ACL or mount options.
+- The pty checks are skipped when `python3` is not installed.
 - No platform other than Linux glibc/gcc has been verified locally. The CI matrix
   has passed on all seven platforms, but only build plus the smoke/regression suite
   is exercised there.

@@ -395,11 +395,19 @@ int main(int argc, char **argv)
         cu_error(1, errno, "standard input");
         return 1;
     }
-    for (; i < argc; i++) {
-        char *copy = cu_xstrdup(argv[i]);
+    if (i < argc) {
         char **toks = NULL;
-        int ntoks = 0, cap = 0;
-        char *p = copy;
+        int ntoks = 0, cap = 0, j, pos = 0;
+        size_t total = 1;
+        char *all, *p;
+        for (j = i; j < argc; j++) total += strlen(argv[j]) + 1;
+        all = cu_xmalloc(total);
+        all[0] = '\0';
+        for (j = i; j < argc; j++) {
+            if (j > i) strcat(all, " ");
+            strcat(all, argv[j]);
+        }
+        p = all;
         while (*p) {
             while (*p && isspace((unsigned char)*p)) p++;
             if (!*p) break;
@@ -411,15 +419,12 @@ int main(int argc, char **argv)
             while (*p && !isspace((unsigned char)*p)) p++;
             if (*p) *p++ = '\0';
         }
-        {
-            int pos = 0;
-            while (pos < ntoks) {
-                if (apply_token(toks, ntoks, &pos, &t, &changed) != 0) { rc = 1; pos++; }
-                pos++;
-            }
+        while (pos < ntoks) {
+            if (apply_token(toks, ntoks, &pos, &t, &changed) != 0) { rc = 1; pos++; }
+            pos++;
         }
         free(toks);
-        free(copy);
+        free(all);
     }
     if (changed) {
         if (tcsetattr(STDIN_FILENO, TCSADRAIN, &t) != 0) {

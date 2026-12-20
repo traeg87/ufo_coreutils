@@ -31,6 +31,15 @@ static int in_group_list(char *const *members, const char *name)
     return 0;
 }
 
+static int finish(void)
+{
+    if (fflush(stdout) != 0) {
+        cu_error(0, errno, "write error");
+        return 1;
+    }
+    return 0;
+}
+
 static void print_name_or_num(int is_user, unsigned long id)
 {
     if (is_user) {
@@ -123,14 +132,14 @@ int main(int argc, char **argv)
         if (nflag) print_name_or_num(1, v);
         else printf("%lu", v);
         putchar('\n');
-        return 0;
+        return finish();
     }
     if (gflag) {
         unsigned long v = (unsigned long)(rflag ? rgid : egid);
         if (nflag) print_name_or_num(0, v);
         else printf("%lu", v);
         putchar('\n');
-        return 0;
+        return finish();
     }
     if (Gflag) {
         size_t i;
@@ -142,7 +151,7 @@ int main(int argc, char **argv)
         }
         putchar('\n');
         free(gl.v);
-        return 0;
+        return finish();
     }
 
     /* Default format. */
@@ -174,5 +183,5 @@ int main(int argc, char **argv)
     }
     putchar('\n');
     free(gl.v);
-    return 0;
+    return finish();
 }

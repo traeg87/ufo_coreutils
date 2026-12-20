@@ -14,12 +14,12 @@ This is a group-level checklist, not a line-by-line SHALL traceability matrix.
 
 | Requirement group | Status | Evidence |
 | --- | --- | --- |
-| Options and operands | Implemented; not directly tested | Build check only (no direct smoke assertion) |
-| Standard output format | Implemented; not directly tested | Build check only (no direct smoke assertion) |
-| Exit statuses | Implemented; not directly tested | Build check only (no direct smoke assertion) |
-| Diagnostics and error paths | Implemented | Code review; wording is implementation-defined. |
-| Locale and environment | Implemented where applicable | Setlocale is called by locale-sensitive utilities; not tested in every locale. |
+| Options and operands | Implemented; smoke-tested | chgrp group, -h dangling symlink, -R -L symlink cycle, invalid group |
+| Standard output format | Implemented; smoke-tested | chgrp group and -h/-R assertions; invalid group status |
+| Exit statuses | Implemented; smoke-tested | chgrp group and -h/-R assertions; invalid group status |
+| Diagnostics and error paths | Implemented; smoke-tested where applicable | Error-path assertions in tests/run.sh; wording is implementation-defined. |
+| Locale and environment | Implemented; smoke-tested where applicable | C/C.UTF-8, invalid bytes and TZ checks in tests/run.sh; not every locale. |
 
 ## Variations and limits
 
-built
+None beyond POSIX-permitted choices noted in DECISIONS.md.

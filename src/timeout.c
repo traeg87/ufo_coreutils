@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -87,6 +88,7 @@ int main(int argc, char **argv)
     struct timespec start, deadline = { 0, 0 }, kill_deadline = { 0, 0 };
     int sent_first = 0, sent_kill = 0;
     int child_done = 0;
+    int term_sig = 0;
     struct sigaction sa;
 
     cu_init(argv[0]);
@@ -205,13 +207,27 @@ int main(int argc, char **argv)
     if (WIFEXITED(child_status)) {
         status = WEXITSTATUS(child_status);
     } else if (WIFSIGNALED(child_status)) {
-        status = 128 + WTERMSIG(child_status);
+        term_sig = WTERMSIG(child_status);
+        status = 128 + term_sig;
     }
-    if (timed_out && !preserve) status = 124;
+    if (timed_out && !preserve) {
+        status = 124;
+        term_sig = 0;
+    }
     if (pending_sig) {
         int s = (int)pending_sig;
         signal(s, SIG_DFL);
         raise(s);
+    }
+    if (term_sig) {
+        struct rlimit rl;
+        if (getrlimit(RLIMIT_CORE, &rl) == 0) {
+            rl.rlim_cur = 0;
+            (void)setrlimit(RLIMIT_CORE, &rl);
+        }
+        signal(term_sig, SIG_DFL);
+        raise(term_sig);
+        _exit(128 + term_sig);
     }
     return status;
 }

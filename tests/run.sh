@@ -306,6 +306,352 @@ printf x > lntarget
 eq "touch -d status" 0 $?
 "$BIN/touch" -d bad-date tdiso 2>/dev/null; eq "touch -d invalid" 1 $?
 
+# ---------------------------------------------------------------- edge cases and full coverage
+nonzero() { if [ "$2" -ne 0 ]; then ok; else bad "$1 (expected nonzero)"; fi; }
+
+# utilities not directly exercised by the earlier sections
+printf 'x\n' > cgfile
+gid=$(id -g)
+grp=$(id -gn)
+"$BIN/chgrp" "$gid" cgfile; eq "chgrp status" 0 $?
+eq "chgrp group" "$grp" "$("$BIN/ls" -l cgfile | awk '{print $4}')"
+"$BIN/chgrp" no_such_group_xyz cgfile 2>/dev/null; nonzero "chgrp invalid group" $?
+"$BIN/chown" ":$gid" cgfile; eq "chown group-only status" 0 $?
+"$BIN/chown" no_such_user_xyz cgfile 2>/dev/null; nonzero "chown invalid user" $?
+ln -s nowhere_dangling danglink
+"$BIN/chgrp" -h "$gid" danglink; eq "chgrp -h dangling" 0 $?
+"$BIN/chgrp" "$gid" danglink 2>/dev/null; nonzero "chgrp follows dangling" $?
+"$BIN/chown" -h ":$gid" danglink; eq "chown -h dangling" 0 $?
+"$BIN/chown" ":$gid" danglink 2>/dev/null; nonzero "chown follows dangling" $?
+rm -f danglink
+mkdir -p cyc/sub && ln -s .. cyc/sub/up && ln -s . cyc/self
+"$BIN/chgrp" -R -L "$gid" cyc; eq "chgrp -R -L symlink cycle" 0 $?
+"$BIN/chown" -R -L ":$gid" cyc; eq "chown -R -L symlink cycle" 0 $?
+"$BIN/cp" -R cyc cyccopy; eq "cp -R symlink cycle" 0 $?
+"$BIN/du" -s cyc > /dev/null; eq "du symlink cycle" 0 $?
+"$BIN/rm" -rf cyc cyccopy; eq "rm -rf symlink cycle" 0 $?
+
+"$BIN/sleep" 30 &
+bgpid=$!
+"$BIN/kill" -0 "$bgpid"; eq "kill -0" 0 $?
+"$BIN/kill" -s TERM "$bgpid"; eq "kill -s TERM" 0 $?
+wait "$bgpid" 2>/dev/null; nonzero "kill terminated child" $?
+eq "kill -l 15" "TERM" "$("$BIN/kill" -l 15)"
+eq "kill -l 137" "KILL" "$("$BIN/kill" -l 137)"
+"$BIN/kill" -0 99999999 2>/dev/null; nonzero "kill invalid pid" $?
+
+logname_out=$("$BIN/logname" 2>/dev/null); logname_st=$?
+eq "logname status" 0 "$logname_st"
+eq "logname nonempty" 0 "$(test -n "$logname_out"; echo $?)"
+"$BIN/nice" -n 5 "$BIN/true"; eq "nice status" 0 $?
+"$BIN/nice" no_such_cmd_xyz 2>/dev/null; eq "nice missing utility" 127 $?
+"$BIN/nice" 2>/dev/null; nonzero "nice usage" $?
+"$BIN/nohup" sh -c 'printf ok' > nhout 2>nherr; eq "nohup status" 0 $?
+eq "nohup output" "ok" "$("$BIN/cat" nhout)"
+"$BIN/nohup" no_such_cmd_xyz 2>/dev/null; eq "nohup missing utility" 127 $?
+"$BIN/sleep" 0; eq "sleep 0" 0 $?
+"$BIN/sleep" 0.01 0; eq "sleep fractional and multiple" 0 $?
+"$BIN/sleep" bad 2>/dev/null; nonzero "sleep invalid" $?
+"$BIN/sleep" -1 2>/dev/null; nonzero "sleep negative" $?
+"$BIN/sleep" 2>/dev/null; nonzero "sleep usage" $?
+"$BIN/sync"; eq "sync status" 0 $?
+eq "tty pipe output" "not a tty" "$("$BIN/tty" < /dev/null)"
+"$BIN/tty" < /dev/null > /dev/null; eq "tty pipe status" 1 $?
+eq "tty -s silent" "" "$("$BIN/tty" -s < /dev/null)"
+"$BIN/tty" -s < /dev/null; eq "tty -s status" 1 $?
+
+# permission failures (skip when running as root, which bypasses mode bits)
+if [ "$(id -u)" -ne 0 ]; then
+    mkdir permdir
+    printf secret > permdir/f
+    chmod 000 permdir/f
+    "$BIN/cat" permdir/f > /dev/null 2>&1; nonzero "cat permission denied" $?
+    chmod 644 permdir/f
+    chmod 000 permdir
+    "$BIN/ls" permdir > /dev/null 2>&1; nonzero "ls directory permission denied" $?
+    "$BIN/cat" permdir/f > /dev/null 2>&1; nonzero "cat directory permission denied" $?
+    chmod 755 permdir
+    chmod 555 permdir
+    "$BIN/touch" permdir/new 2>/dev/null; nonzero "touch read-only directory" $?
+    "$BIN/cp" permdir/f permdir/copy 2>/dev/null; nonzero "cp read-only directory" $?
+    "$BIN/mkdir" permdir/sub 2>/dev/null; nonzero "mkdir read-only directory" $?
+    "$BIN/rm" permdir/f 2>/dev/null; nonzero "rm read-only directory" $?
+    "$BIN/rmdir" permdir 2>/dev/null; nonzero "rmdir read-only directory" $?
+    chmod 755 permdir
+    rm -rf permdir
+fi
+
+# missing input files and usage errors
+missing() { desc=$1; shift; "$@" > /dev/null 2>&1 < /dev/null; nonzero "$desc" $?; }
+missing "cat missing file" "$BIN/cat" zz_missing_file
+missing "wc missing file" "$BIN/wc" zz_missing_file
+missing "cp missing file" "$BIN/cp" zz_missing_file zzout
+missing "mv missing file" "$BIN/mv" zz_missing_file zzout
+missing "rm missing file" "$BIN/rm" zz_missing_file
+missing "head missing file" "$BIN/head" zz_missing_file
+missing "tail missing file" "$BIN/tail" zz_missing_file
+missing "sort missing file" "$BIN/sort" zz_missing_file
+missing "od missing file" "$BIN/od" zz_missing_file
+missing "ls missing file" "$BIN/ls" zz_missing_file
+missing "cksum missing file" "$BIN/cksum" zz_missing_file
+missing "cut missing file" "$BIN/cut" -c1 zz_missing_file
+missing "uniq missing file" "$BIN/uniq" zz_missing_file
+missing "split missing file" "$BIN/split" zz_missing_file
+missing "readlink missing file" "$BIN/readlink" zz_missing_file
+missing "realpath -e missing file" "$BIN/realpath" -e zz_missing_file
+missing "du missing file" "$BIN/du" zz_missing_file
+missing "comm missing file" "$BIN/comm" zz_missing_file zz_missing_file
+missing "join missing file" "$BIN/join" zz_missing_file zz_missing_file
+missing "paste missing file" "$BIN/paste" zz_missing_file
+missing "pr missing file" "$BIN/pr" zz_missing_file
+missing "fold missing file" "$BIN/fold" zz_missing_file
+missing "expand missing file" "$BIN/expand" zz_missing_file
+missing "unexpand missing file" "$BIN/unexpand" zz_missing_file
+missing "nl missing file" "$BIN/nl" zz_missing_file
+missing "csplit missing file" "$BIN/csplit" -s zz_missing_file 1
+missing "df missing file" "$BIN/df" zz_missing_file
+missing "chmod missing file" "$BIN/chmod" 644 zz_missing_file
+missing "touch -r missing file" "$BIN/touch" -r zz_missing_file zzout
+missing "basename no operand" "$BIN/basename"
+missing "dirname no operand" "$BIN/dirname"
+missing "cut no operand" "$BIN/cut"
+missing "tr no operand" "$BIN/tr"
+missing "cp no operand" "$BIN/cp"
+missing "mv no operand" "$BIN/mv"
+missing "ln no operand" "$BIN/ln"
+missing "mkdir no operand" "$BIN/mkdir"
+missing "rmdir no operand" "$BIN/rmdir"
+missing "touch no operand" "$BIN/touch"
+missing "chgrp no operand" "$BIN/chgrp"
+missing "chown no operand" "$BIN/chown"
+missing "kill no operand" "$BIN/kill"
+missing "logname extra operand" "$BIN/logname" extra
+missing "nice no utility" "$BIN/nice"
+missing "nohup no utility" "$BIN/nohup"
+missing "sleep no operand" "$BIN/sleep"
+missing "timeout no operand" "$BIN/timeout"
+missing "expr no operand" "$BIN/expr"
+missing "printf no format" "$BIN/printf"
+
+# write errors on a full device
+if [ -w /dev/full ]; then
+    ln -s f wlink
+    for wc_cmd in "id" "echo hi" "printf x" "cat f" "wc -l f" "ls ldir" \
+        "sort f" "dd if=f bs=1" "cksum f" "tr a-z A-Z < f" "head -n 1 f" \
+        "tail -n 1 f" "od f" "date" "df -P ." "du -s ldir" "uname" \
+        "pwd" "basename /a/b" "dirname /a/b" "expr 1 + 2" "kill -l" \
+        "expand f" "fold f" "nl f" "paste f f" "pr f" "uniq f" \
+        "cut -c1 f" "comm f f" "join f f" "realpath f" \
+        "readlink wlink" "logname"; do
+        eval "\"\$BIN/$wc_cmd\" > /dev/full 2>/dev/null"
+        nonzero "write error: $wc_cmd" $?
+    done
+    rm -f wlink
+fi
+
+# SIGPIPE: cat dies from SIGPIPE when head closes the pipe
+awk 'BEGIN { for (i = 0; i < 50000; i++) print "line" }' > bigpipe
+( "$BIN/cat" bigpipe 2>/dev/null; echo $? > pipestat ) | "$BIN/head" -n 1 > /dev/null
+pipest=$("$BIN/cat" pipestat)
+case "$pipest" in
+    ''|*[!0-9]*) bad "SIGPIPE status not numeric" ;;
+    *) if [ "$pipest" -gt 128 ]; then ok; else bad "SIGPIPE cat status ($pipest)"; fi ;;
+esac
+
+# NUL bytes in binary data
+printf 'a\000b\n' > nulfile
+eq "wc -c NUL" "4" "$("$BIN/wc" -c < nulfile | tr -d ' ')"
+eq "wc -l NUL" "1" "$("$BIN/wc" -l < nulfile | tr -d ' ')"
+eq "od NUL" " 61 00 62 0a" "$("$BIN/od" -An -tx1 nulfile)"
+"$BIN/cp" nulfile nulcopy; sam "cp NUL" nulfile nulcopy
+"$BIN/dd" if=nulfile of=nuldd bs=1 2>/dev/null; sam "dd NUL" nulfile nuldd
+rm -f nulpartaa nulpartab
+"$BIN/split" -b 2 nulfile nulpart
+"$BIN/cat" nulpartaa nulpartab > nuljoin; sam "split NUL" nulfile nuljoin
+"$BIN/head" -c 3 nulfile > nulhead; printf 'a\000b' > nulhead_exp; sam "head NUL" nulhead_exp nulhead
+"$BIN/tail" -c 2 nulfile > nultail; printf 'b\n' > nultail_exp; sam "tail NUL" nultail_exp nultail
+
+# locale handling and invalid byte handling
+utf_locale=
+if command -v locale > /dev/null 2>&1; then
+    for loc in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+        if locale -a 2>/dev/null | grep -qx "$loc"; then utf_locale=$loc; break; fi
+    done
+fi
+if [ -n "$utf_locale" ]; then
+    printf '\303\251\n' > utf8file
+    eq "wc -m UTF-8" "2" "$(LC_ALL=$utf_locale "$BIN/wc" -m < utf8file | tr -d ' ')"
+    eq "wc -c UTF-8" "3" "$(LC_ALL=$utf_locale "$BIN/wc" -c < utf8file | tr -d ' ')"
+    mkdir -p utfdir
+    printf x > "utfdir/$(printf '\303\251')"
+    LC_ALL=$utf_locale "$BIN/ls" -1 utfdir > utfout; eq "ls UTF-8 filename status" 0 $?
+    eq "ls UTF-8 filename bytes" "3" "$(LC_ALL=$utf_locale "$BIN/wc" -c < utfout | tr -d ' ')"
+fi
+badname=$(printf 'bad\377')
+printf x > "$badname"
+"$BIN/test" -e "$badname"; eq "test invalid-byte filename" 0 $?
+"$BIN/ls" -d "$badname" > /dev/null; eq "ls invalid-byte filename" 0 $?
+if [ -n "$utf_locale" ]; then
+    LC_ALL=$utf_locale "$BIN/ls" -d "$badname" > /dev/null; eq "ls invalid-byte filename in UTF-8" 0 $?
+fi
+rm -f "$badname"
+
+# timezone conversion
+TZ=UTC0 "$BIN/date" +%z > tzout; eq "date TZ UTC offset" "+0000" "$(cat tzout)"
+TZ=EST5 "$BIN/date" +%z > tzout; eq "date TZ EST offset" "-0500" "$(cat tzout)"
+TZ=EST5 "$BIN/date" -u +%Z > tzout; eq "date -u zone" "UTC" "$(cat tzout)"
+case "$(TZ=UTC0 "$BIN/date" +%Y-%m-%dT%H:%M:%S%z)" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]+0000) ok ;;
+    *) bad "date full format" ;;
+esac
+
+# larger files exercise buffering and seeking
+"$BIN/dd" if=/dev/zero of=largefile bs=1024 count=2048 2>/dev/null
+eq "wc large file" "2097152" "$("$BIN/wc" -c < largefile | tr -d ' ')"
+"$BIN/tail" -c 4 largefile > large_tail
+"$BIN/head" -c 4 largefile > large_head
+eq "large head/tail bytes" "8" "$(cat large_tail large_head | "$BIN/wc" -c | tr -d ' ')"
+rm -f largefile large_tail large_head
+
+# option coverage
+"$BIN/head" -n 0 f > /dev/null; eq "head -n 0" 0 $?
+eq "head -n negative" "a
+b
+c" "$(printf 'a\nb\nc\nd\ne\n' | "$BIN/head" -n -2)"
+eq "tail -c plus" "bc" "$(printf 'abc\n' | "$BIN/tail" -c +2)"
+eq "tail -r" "c
+b
+a" "$(printf 'a\nb\nc\n' | "$BIN/tail" -r)"
+eq "cut -b" "bc" "$(printf 'abcd\n' | "$BIN/cut" -b2-3)"
+printf 'a\nb:c\nc\n' > delim
+eq "cut -s" "b" "$("$BIN/cut" -d: -f1 -s delim)"
+eq "paste -s" "a,b,c" "$(printf 'a\nb\nc\n' | "$BIN/paste" -s -d,)"
+printf 'a\nb\n' > cf1
+printf 'a\nc\n' > cf2
+eq "comm -23" "b" "$("$BIN/comm" -23 cf1 cf2)"
+eq "expand multiple stops" "a b" "$(printf 'a\tb\n' | "$BIN/expand" -t 2,4)"
+eq "tr complement" "aXX" "$(printf 'abc' | "$BIN/tr" -c a X)"
+printf '1 a\n2 a\n' > uin
+eq "uniq -f" "1 a" "$("$BIN/uniq" -f 1 uin)"
+printf 'xxa\nyya\n' > uin2
+eq "uniq -s" "xxa" "$("$BIN/uniq" -s 2 uin2)"
+printf '1:a\n2:b\n' > jt1
+printf '1:x\n' > jt2
+eq "join -t" "1:a:x" "$("$BIN/join" -t: jt1 jt2)"
+printf 'b\nA\n' > sortf
+eq "sort -f" "A
+b" "$("$BIN/sort" -f sortf)"
+"$BIN/sort" -C f; eq "sort -C sorted" 0 $?
+"$BIN/sort" -C s.txt 2>/dev/null; eq "sort -C unsorted" 1 $?
+eq "printf flags" "hi   |00042|ff|10|6" "$("$BIN/printf" '%-5s|%05d|%x|%o|%c' hi 42 255 8 65)"
+eq "printf octal escape" "A" "$("$BIN/printf" '\101')"
+eq "expr equals" "1" "$("$BIN/expr" 5 = 5)"
+eq "expr not-equals" "1" "$("$BIN/expr" a != b)"
+eq "expr regex group" "b" "$("$BIN/expr" abc : 'a\(.\)')"
+eq "expr substr" "bcd" "$("$BIN/expr" substr abcdef 2 3)"
+eq "expr length" "3" "$("$BIN/expr" length abc)"
+eq "expr index" "3" "$("$BIN/expr" index abcdef cd)"
+"$BIN/expr" 1 = 2 > /dev/null; eq "expr false status" 1 $?
+"$BIN/test" -n x; eq "test -n" 0 $?
+"$BIN/test" -z ''; eq "test -z" 0 $?
+"$BIN/test" 2 -ne 3; eq "test -ne" 0 $?
+"$BIN/test" 3 -gt 2 -a 1 -lt 2; eq "test -a -lt" 0 $?
+"$BIN/test" '!' -f no_such_test_file; eq "test ! -f" 0 $?
+"$BIN/test" '(' 1 -eq 1 ')'; eq "test parentheses" 0 $?
+"$BIN/test" x -eq 1 2>/dev/null; nonzero "test bad integer" $?
+"$BIN/id" -un > /dev/null; eq "id -un" 0 $?
+"$BIN/id" -gn > /dev/null; eq "id -gn" 0 $?
+"$BIN/id" -G > /dev/null; eq "id -G" 0 $?
+case "$("$BIN/id")" in uid=*gid=*groups=*) ok ;; *) bad "id default format" ;; esac
+uname_s=$("$BIN/uname" -s)
+eq "uname default" "$uname_s" "$("$BIN/uname")"
+eq "uname -a starts with -s" 1 "$(case "$("$BIN/uname" -a)" in "$uname_s "*) echo 1;; *) echo 0;; esac)"
+eq "uname -m and -r nonempty" 0 "$(test -n "$("$BIN/uname" -m)" -a -n "$("$BIN/uname" -r)"; echo $?)"
+eq "env -i empty environment" "" "$("$BIN/env" -i)"
+"$BIN/touch" -c zz_no_touch; eq "touch -c status" 0 $?
+eq "touch -c does not create" 1 "$(test -e zz_no_touch; echo $?)"
+printf x > touchref2; "$BIN/touch" -r touchref2 touchout2; eq "touch -r status" 0 $?
+printf data > cpmode; chmod 751 cpmode
+"$BIN/cp" -p cpmode cpmodecopy; eq "cp -p mode" "rwxr-x--x" "$("$BIN/ls" -l cpmodecopy | awk '{print substr($1,2,9)}')"
+printf old > mv1; printf new > mv2; "$BIN/mv" mv1 mv2; eq "mv overwrite" "old" "$("$BIN/cat" mv2)"
+"$BIN/mkdir" -p deep/a/b; eq "mkdir -p" 0 $?
+"$BIN/rmdir" deep 2>/dev/null; nonzero "rmdir nonempty" $?
+"$BIN/rm" -r deep; eq "rm -r tree" 0 $?
+"$BIN/rm" -f no_such_rm_file; eq "rm -f missing" 0 $?
+printf x > rmfile; "$BIN/rm" rmfile; eq "rm file" 1 "$(test -e rmfile; echo $?)"
+ln -sf f2 rl2
+"$BIN/readlink" -n rl2 > rlout; eq "readlink -n bytes" 2 "$("$BIN/wc" -c < rlout | tr -d ' ')"
+"$BIN/df" -k -P . > dfk; eq "df -k header" 1 "$(grep -c '1024-blocks' dfk)"
+"$BIN/du" -a ldir > dua; eq "du -a lists files" 1 "$(grep -c 'ldir/a' dua)"
+"$BIN/ls" -R ldir > lsr; eq "ls -R headers" 1 "$(grep -c '^ldir/sub:' lsr)"
+eq "ls -l file no total" 0 "$("$BIN/ls" -l ldir/a | grep -c '^total ')"
+eq "ls -l dir has total" 1 "$("$BIN/ls" -l ldir | grep -c '^total ')"
+"$BIN/ls" -n -l ldir/a > lsnum; eq "ls -n numeric ids" 1 "$(awk '{print ($3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/) ? 1 : 0}' lsnum | sed -n 1p)"
+for lopt in R t i s q u c k x r S C m F p; do
+    "$BIN/ls" -$lopt -1 ldir > /dev/null; eq "ls -$lopt" 0 $?
+done
+for wopt in a b d H l m p q r s t T u; do
+    "$BIN/who" -$wopt > /dev/null; eq "who -$wopt" 0 $?
+done
+printf 'abcdefgh' > ddnt
+printf 'XY' | "$BIN/dd" of=ddnt bs=1 seek=2 conv=notrunc 2>/dev/null
+expected='abXYefgh'; eq "dd conv=notrunc" "$expected" "$("$BIN/cat" ddnt)"
+printf 'abcdefgh' | "$BIN/dd" obs=2 2>/dev/null > ddobs
+printf 'abcdefgh' > ddexp; sam "dd obs" ddexp ddobs
+eq "dd bs count" "abc" "$(printf 'abcdefgh' | "$BIN/dd" bs=3 count=1 2>/dev/null)"
+eq "timeout -s KILL" 124 "$("$BIN/timeout" -s KILL 1 "$BIN/sleep" 5; echo $?)"
+eq "timeout lowercase signal" 124 "$("$BIN/timeout" -s kill 1 "$BIN/sleep" 5; echo $?)"
+eq "timeout -p exit" 7 "$("$BIN/timeout" -p 5 sh -c 'exit 7'; echo $?)"
+eq "timeout -p signal" 143 "$("$BIN/timeout" -p 1 "$BIN/sleep" 5; echo $?)"
+"$BIN/timeout" 1 no_such_cmd_xyz 2>/dev/null; eq "timeout missing utility" 127 $?
+
+if command -v python3 > /dev/null 2>&1; then
+    python3 - "$BIN" <<'PYPTY'
+import os, pty, subprocess, select, sys, tempfile, shutil
+B = sys.argv[1]
+def run(args, cwd=None):
+    m, s = pty.openpty()
+    p = subprocess.Popen(args, stdin=s, stdout=s, stderr=s, cwd=cwd, close_fds=True)
+    os.close(s)
+    out = b''
+    while True:
+        r, _, _ = select.select([m], [], [], 5)
+        if r:
+            try:
+                d = os.read(m, 4096)
+            except OSError:
+                break
+            if not d:
+                break
+            out += d
+        elif p.poll() is not None:
+            break
+    p.wait()
+    os.close(m)
+    return p.returncode, out
+ok = True
+rc, out = run([B + '/tty'])
+ok = ok and rc == 0 and out.strip().startswith(b'/dev/')
+rc, out = run([B + '/tty', '-s'])
+ok = ok and rc == 0 and out == b''
+rc, out = run([B + '/stty', '-a'])
+ok = ok and rc == 0 and b'speed' in out
+d = tempfile.mkdtemp(prefix='ufo-pty.')
+try:
+    grav = d + '/grav'
+    cmd = B + '/stty -g > ' + grav + ' && ' + B + '/stty -echo && ' + B + '/stty $(cat ' + grav + ') && ' + B + '/stty -a | grep -q " echo "'
+    rc, out = run(['sh', '-c', cmd], cwd=d)
+    ok = ok and rc == 0
+    cmd = 'cd ' + d + ' && ' + B + '/nohup sh -c "printf hi"'
+    rc, out = run(['sh', '-c', cmd], cwd=d)
+    ok = ok and rc == 0 and os.path.exists(d + '/nohup.out') and open(d + '/nohup.out').read() == 'hi'
+finally:
+    shutil.rmtree(d, ignore_errors=True)
+sys.exit(0 if ok else 1)
+PYPTY
+    eq "pty terminal checks (tty/stty/nohup)" 0 $?
+fi
+
 # ---------------------------------------------------------------- summary
 printf 'passed: %d, failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

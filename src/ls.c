@@ -188,7 +188,7 @@ static int num_digits(unsigned long long v)
     return d;
 }
 
-static void print_list(struct entry *ents, size_t n)
+static void print_list(struct entry *ents, size_t n, int show_total)
 {
     size_t k;
     int width_i = 1, width_s = 1, width_link = 1, width_owner = 1, width_group = 1, width_size = 1;
@@ -237,7 +237,7 @@ static void print_list(struct entry *ents, size_t n)
     if (lm) {
         unsigned long long totale = 0;
         for (k = 0; k < n; k++) if (ents[k].ok) totale += (unsigned long long)ents[k].st.st_blocks;
-        if (!opt_d) printf("total %llu\n", opt_k ? (totale + 1) / 2 : totale / 2);
+        if (show_total && !opt_d) printf("total %llu\n", opt_k ? (totale + 1) / 2 : totale / 2);
     }
 
     if (lm) {
@@ -424,8 +424,8 @@ static void list_dir(const char *path, int print_header, int *first_block)
         ents[n++] = e;
     }
     closedir(d);
-    if (!opt_f) qsort(ents, n, sizeof *ents, entry_cmp);
-    print_list(ents, n);
+    if (!opt_f && n > 0) qsort(ents, n, sizeof *ents, entry_cmp);
+    print_list(ents, n, 1);
     if (opt_R) {
         for (k = 0; k < n; k++) {
             if (!ents[k].ok || !S_ISDIR(ents[k].st.st_mode)) continue;
@@ -553,8 +553,7 @@ int main(int argc, char **argv)
             }
         }
         if (nfiles > 0) {
-            if (opt_d) print_list(files, nfiles);
-            else print_list(files, nfiles);
+            print_list(files, nfiles, 0);
             first_block = 0;
             for (i = 0; i < (int)nfiles; i++) { free(files[i].name); free(files[i].path); }
         }

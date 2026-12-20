@@ -35,8 +35,12 @@ make check                      # build if needed, then run tests/run.sh
 
 ## Testing
 
-`tests/run.sh` is a POSIX `sh` smoke/regression suite (138 assertions). It uses only
-POSIX shell syntax and runs on the freshly built binaries in `build/bin/`.
+`tests/run.sh` is a POSIX `sh` smoke/regression suite (383 assertions). It uses
+POSIX shell syntax and runs on the freshly built binaries in `build/bin/`. It covers
+all 66 POSIX utilities plus `[`: basic output, options, missing files, usage errors,
+write errors (`/dev/full`), permissions (skipped when root), SIGPIPE, NUL bytes,
+UTF-8 and invalid-byte filenames, time zones, symlink cycles, larger files, and
+terminal checks via a pty when `python3` is available.
 
 ```sh
 make check
@@ -44,8 +48,9 @@ make check
 ```
 
 Local verification on Fedora Linux (gcc 16.2.1, glibc): `WERROR=1 sh ./build.sh`,
-`sh tests/run.sh` (138/138), and an ASan/UBSan build with leak detection
-(`ASAN_OPTIONS=detect_leaks=1 sh tests/run.sh`, 138/138) pass. The CI workflow in
+`sh tests/run.sh` (383/383), and an ASan/UBSan build with leak detection
+(`ASAN_OPTIONS=detect_leaks=1 sh tests/run.sh`, 383/383) pass. A separate local
+check read and seeked a 3 GiB sparse file with `wc`, `head` and `tail`. The CI workflow in
 `.github/workflows/ci.yml` runs the suite on Linux gcc/clang, 32-bit, musl,
 sanitizers, macOS, and FreeBSD. See `CONFORMANCE.md` for exactly what is and is not
 verified.
@@ -88,7 +93,7 @@ the larger utilities:
 | `printf` | Core `%`-conversions and escapes, `%b` with `\0nnn` escapes, character constants, width/precision including `*`. Unsupported length modifiers are ignored. |
 | `sort` | `-b -c -C -d -f -i -k -m -n -o -r -t -u` with `strcoll` collation. `-m` performs a streaming merge of sorted inputs. |
 | `split` | `-a -b -l`; lowercase alphabetic suffixes. |
-| `stty` | Termios flags, control characters, baud rates, `min`/`time`, `rows`/`cols`, and combination tokens `sane raw cooked evenp oddp parity ek`; `-a`, `-g` (this implementation's own round-trippable token format). Platform-specific control characters appear when defined. |
+| `stty` | Termios flags, control characters, baud rates, `min`/`time`, `rows`/`cols`, and combination tokens `sane raw cooked evenp oddp parity ek`; `-a`, `-g` (this implementation's own round-trippable token format). Settings can be given in one operand or separate operands. Platform-specific control characters appear when defined. |
 | `tail` | `-n`, `-c`, `+` and all-but-last forms, `-f`, `-r`; regular files are followed by polling, and `-f` on a pipe exits at EOF. |
 | `touch` | `-a -c -m -r -t -d`; `-d` accepts the POSIX.1-2024 ISO 8601 form. |
 | `who` | `utmpx`-based with `-a -b -d -H -l -m -p -q -r -s -T -t -u`; idle time from `/dev/<line>` access time; alternate utmp file uses `utmpxname()` where available. |
@@ -113,5 +118,5 @@ Makefile         thin POSIX make wrapper
 include/cu.h     shared library interface
 lib/             shared code: errors, xalloc, I/O, numbers, modes, signals, users, time
 src/<name>.c     one executable per utility
-tests/run.sh     POSIX sh smoke/regression suite (138 assertions)
+tests/run.sh     POSIX sh smoke/regression suite (383 assertions)
 ```

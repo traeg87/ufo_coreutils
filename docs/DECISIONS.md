@@ -65,9 +65,14 @@ POSIX leaves open. Where a choice affects observable output, it is listed here.
   timezone markers, as POSIX allows.
 - **`stty -g`.** The query output uses this implementation's own
   whitespace-separated token format. It round-trips through this `stty`.
-  Combination tokens (`sane`, `raw`, `cooked`, `evenp`, `oddp`, `parity`, `ek`) are
-  supported; optional platform control characters appear only when the platform
-  defines them.
+  Settings can be split across separate operands (for example `stty min 1 time 0`)
+  or grouped in one operand. Combination tokens (`sane`, `raw`, `cooked`, `evenp`,
+  `oddp`, `parity`, `ek`) are supported; optional platform control characters
+  appear only when the platform defines them.
+- **`timeout`.** On timeout without `-p`, the exit status is 124 as POSIX requires,
+  even if the selected signal was SIGKILL. Without a timeout, and on timeout with
+  `-p`, a child killed by a signal makes `timeout` terminate itself with the same
+  signal (core dumps disabled), as POSIX requires.
 - **`who`.** Entries come from the `utmpx` database. Alternate files use
   `utmpxname()` where configure finds it. Idle time is derived from the access time
   of `/dev/<line>`. Where strict POSIX headers hide `ut_exit` or `ut_host` (macOS
