@@ -173,13 +173,19 @@ static void print_g(struct termios *t)
         fmt_cc((unsigned char)t->c_cc[ccs[i].idx], buf, sizeof buf);
         printf("%s %s ", ccs[i].name, buf);
     }
-    printf("min %u time %u ispeed %ld ospeed %ld ",
-           (unsigned)t->c_cc[VMIN], (unsigned)t->c_cc[VTIME],
-           baud_to_num(cfgetispeed(t)), baud_to_num(cfgetospeed(t)));
+    printf("min %u time %u ",
+           (unsigned)t->c_cc[VMIN], (unsigned)t->c_cc[VTIME]);
+    {
+        long isp = baud_to_num(cfgetispeed(t));
+        long osp = baud_to_num(cfgetospeed(t));
+        if (isp >= 0) printf("ispeed %ld ", isp);
+        if (osp >= 0) printf("ospeed %ld ", osp);
+    }
 #ifdef TIOCGWINSZ
     {
         struct winsize ws;
-        if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) == 0)
+        if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) == 0 &&
+            (ws.ws_row != 0 || ws.ws_col != 0))
             printf("rows %u cols %u ", (unsigned)ws.ws_row, (unsigned)ws.ws_col);
     }
 #endif

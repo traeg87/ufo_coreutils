@@ -622,10 +622,9 @@ B = sys.argv[1]
 def run(args, cwd=None):
     m, s = pty.openpty()
     p = subprocess.Popen(args, stdin=s, stdout=s, stderr=s, cwd=cwd, close_fds=True)
-    os.close(s)
     out = b''
     while True:
-        r, _, _ = select.select([m], [], [], 5)
+        r, _, _ = select.select([m], [], [], 0.1)
         if r:
             try:
                 d = os.read(m, 4096)
@@ -634,9 +633,11 @@ def run(args, cwd=None):
             if not d:
                 break
             out += d
-        elif p.poll() is not None:
+            continue
+        if p.poll() is not None:
             break
     p.wait()
+    os.close(s)
     os.close(m)
     return p.returncode, out
 ok = True
