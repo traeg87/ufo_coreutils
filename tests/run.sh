@@ -5,8 +5,13 @@
 set -u
 ROOT=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 BIN=$ROOT/build/bin
-TMP=${TMPDIR:-/tmp}/ufo-cu-test.$$
+TMPBASE=${TMPDIR:-/tmp}
+while [ "$TMPBASE" != "/" ] && [ "${TMPBASE%/}" != "$TMPBASE" ]; do
+    TMPBASE=${TMPBASE%/}
+done
+TMP=$TMPBASE/ufo-cu-test.$$
 mkdir -p "$TMP" || { echo "cannot create $TMP"; exit 1; }
+TMP=$(CDPATH= cd "$TMP" && pwd -P)
 trap 'cd / 2>/dev/null; rm -rf "$TMP"' EXIT HUP INT TERM
 cd "$TMP" || exit 1
 
@@ -37,7 +42,9 @@ eq "basename" "c.txt" "$("$BIN/basename" /a/b/c.txt)"
 eq "basename suffix" "c" "$("$BIN/basename" /a/b/c.txt .txt)"
 eq "dirname" "/a/b" "$("$BIN/dirname" /a/b/c.txt)"
 eq "uname -s nonempty" 0 "$(test -n "$("$BIN/uname" -s)"; echo $?)"
-eq "id -u numeric" 0 "$(case "$("$BIN/id" -u)" in ''|*[!0-9]*) echo 1;; *) echo 0;; esac)"
+id_out=$("$BIN/id" -u)
+case "$id_out" in ''|*[!0-9]*) id_num=1;; *) id_num=0;; esac
+eq "id -u numeric" 0 "$id_num"
 eq "env -i" "bar" "$("$BIN/env" -i FOO=bar sh -c 'printf %s "$FOO"')"
 eq "timeout success" 0 "$("$BIN/timeout" 5 "$BIN/true"; echo $?)"
 eq "timeout child status" 1 "$("$BIN/timeout" 5 "$BIN/false"; echo $?)"

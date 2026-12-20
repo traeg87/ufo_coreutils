@@ -1,6 +1,7 @@
 #include "cu.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -118,11 +119,11 @@ int main(int argc, char **argv)
                     free(dst);
                     continue;
                 }
-                r = link(resolved, dst);
+                r = linkat(AT_FDCWD, resolved, AT_FDCWD, dst, 0);
                 if (r != 0) cu_error(0, errno, "'%s' -> '%s'", dst, argv[i]);
                 free(resolved);
             } else {
-                r = link(argv[i], dst);
+                r = linkat(AT_FDCWD, argv[i], AT_FDCWD, dst, 0);
             }
             if (r != 0) {
                 if (!(logical_flag && !symbolic)) {

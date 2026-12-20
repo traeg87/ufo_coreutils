@@ -8,7 +8,9 @@ Utilities, but it is **not certified** and the full requirement audit described 
 
 - All 67 executables build with `-std=c17 -Wall -Wextra -Wpedantic -Werror` under
   `_POSIX_C_SOURCE=202405L _XOPEN_SOURCE=800` on Fedora Linux (gcc 16.2.1, glibc).
-- `tests/run.sh` passes 106/106 assertions. It covers:
+  The same build is run in CI on Linux gcc/clang, 32-bit, musl, ASan/UBSan, macOS,
+  and FreeBSD (see `.github/workflows/ci.yml`).
+- `tests/run.sh` passes 134/134 assertions. Coverage includes:
   - basics: `true`, `false`, `echo`, `printf`, `pwd`, `basename`, `dirname`,
     `uname`, `id`, `env`, `timeout`;
   - text I/O and text tools: `cat`, `tee`, `wc`, `head`, `tail`, `tsort`, `cmp`,
@@ -16,28 +18,42 @@ Utilities, but it is **not certified** and the full requirement audit described 
     `split`, `nl`, `od`, `expr`, `test`/`[`, `join`, `sort`, `pr`, `csplit`, `dd`;
   - files: `cp`, `mv`, `ln`, `link`, `rm`, `unlink`, `mkdir`, `rmdir`, `chmod`,
     `touch`, `mkfifo`, `pathchk`, `readlink`, `realpath`;
-  - disk/time/terminal/session: `date`, `df`, `du`, `ls`, `who`.
-- Ad-hoc manual checks compared outputs against host GNU tools for `cksum`,
-  `od -An -tx1`, `ls -1`, `ls -a`, `du -s` (with `POSIXLY_CORRECT=1`), `csplit`
-  (line numbers, `/re/` offsets, `%re%`), `who`, and `pr -t -n`.
-- `stty -a` and `stty -g` (save/restore) were checked on a pseudo-terminal.
+  - disk/time/terminal/session: `date`, `df`, `du`, `ls`, `who`;
+  - gap-closure checks for `echo` escapes, `printf` `%b`/character constants,
+    `nl -l`, `od -a`/`-w`, `pr -e`/`-i`/`-n`, `csplit` escaped delimiters and
+    repeats, `sort -m`, `dd` EBCDIC/block conversions, `df -P`/`-t`, `tail -f` on
+    pipes, `ls` column layout, `ln -L`/`-P`, and `touch -d`.
+- The same suite passes under AddressSanitizer/UBSan with
+  `ASAN_OPTIONS=detect_leaks=1` on Fedora Linux.
+- Ad-hoc host-tool comparisons (GNU) during development covered `cksum`,
+  `od` (default, `-c`, `-a`, `-tu1 -td1 -to1 -tx2 -tx4 -td4`, `-v`, `-w8`),
+  `ls -1/-a/-l`, `du -s`, `csplit` (line numbers, `/re/` offsets, `%re%`, repeats),
+  `nl` (`-ba/-bt -l`), `df` formats, `sort -m`, `dd` conversions, `pr`, `who`,
+  and `touch -d`.
+- `stty -a` and `stty -g` (save/restore) were checked on a pseudo-terminal with a
+  Python `pty` helper.
 
 ## What is not verified
 
-- Full SHALL-by-SHALL traceability matrices for each utility (planned in `PLAN.md`)
-  do not exist yet.
+- `docs/conformance/<utility>.md` contains requirement-group checklists for all 67
+  utilities, but these are not a line-by-line SHALL traceability matrix, and every
+  normative sentence has not been mapped to a test.
 - Options and edge cases not exercised by `tests/run.sh` have not been verified,
   including: permission failures, SIGPIPE behaviour, NUL-containing input for every
   text tool, invalid multibyte input, timezone and locale variation, large files,
-  symlink cycles, and root-only behaviour.
-- No platform other than Linux glibc/gcc has been built or tested.
-- The following utilities have documented gaps (see `README.md`): `csplit`, `dd`,
-  `df`, `echo`, `ls`, `nl`, `od`, `pr`, `printf`, `sort`, `stty`, `tail`, `who`.
+  symlink cycles, and root-only behaviour. Most utilities are covered by build check
+  only where the checklist says so.
+- No platform other than Linux glibc/gcc has been verified locally; CI covers the
+  other platforms when the workflow passes.
 - Differential comparison was ad hoc, not automated, and diagnostic wording is not
   claimed to match GNU or any other implementation (POSIX leaves wording
   unspecified).
+- Per-utility manual pages are not written.
+- `od` legacy XSI `[+]offset` operands are not implemented.
 
 ## Intentional choices
+
+See `docs/DECISIONS.md` for the full list. Summary:
 
 - Options are POSIX-style: option parsing stops at the first non-option operand
   (`getopt`), as permitted for utilities whose synopsis lists options first.
@@ -48,3 +64,6 @@ Utilities, but it is **not certified** and the full requirement audit described 
   directory contents.
 - `csplit %BRE%` discards text before the split point, matching observed GNU
   behaviour.
+- `echo` interprets XSI escape sequences.
+- `stty -g` uses its own round-trippable token format.
+- `chgrp`/`chown -R` default to `-P` when no `-H`/`-L`/`-P` is given.

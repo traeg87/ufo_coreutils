@@ -21,7 +21,16 @@
 #define OLD_TIME 4
 #endif
 
-#if defined(__GLIBC__) || defined(__linux__) || defined(__APPLE__)
+#ifndef CU_HAVE_UTMPXNAME
+#define CU_HAVE_UTMPXNAME 0
+#endif
+#ifndef CU_HAVE_UT_HOST
+#define CU_HAVE_UT_HOST 0
+#endif
+#ifndef CU_UT_EXIT_FIELDS
+#define CU_UT_EXIT_FIELDS 0
+#endif
+#if CU_HAVE_UTMPXNAME
 extern int utmpxname(const char *);
 #endif
 
@@ -103,21 +112,21 @@ static void print_user(const struct utmpx *u)
         printf(" %-6s %-8ld", ibuf, (long)u->ut_pid);
     }
     if (opt_dead && u->ut_type == DEAD_PROCESS) {
-#if defined(__APPLE__)
-        /* Darwin's struct utmpx has no exit-status member. */
-#elif defined(__linux__) || defined(__GLIBC__)
-        printf(" %d/%d", (int)u->ut_exit.__e_termination,
-               (int)u->ut_exit.__e_exit);
-#else
+#if CU_UT_EXIT_FIELDS == 1
         printf(" %d/%d", (int)u->ut_exit.e_termination,
                (int)u->ut_exit.e_exit);
+#elif CU_UT_EXIT_FIELDS == 2
+        printf(" %d/%d", (int)u->ut_exit.__e_termination,
+               (int)u->ut_exit.__e_exit);
 #endif
     }
+#if CU_HAVE_UT_HOST
     if (u->ut_host[0] != '\0') {
         char host[256];
         copy_field(host, sizeof host, u->ut_host, sizeof u->ut_host);
         printf(" (%s)", host);
     }
+#endif
     putchar('\n');
 }
 
@@ -195,7 +204,7 @@ int main(int argc, char **argv)
         }
     }
     if (file) {
-#if defined(__GLIBC__) || defined(__linux__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__) || defined(__APPLE__)
+#if CU_HAVE_UTMPXNAME
         if (utmpxname(file) != 0) {
             cu_error(1, errno, "%s", file);
             return 1;

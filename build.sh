@@ -9,9 +9,10 @@ else
     POSIX_LEVEL=200809L
     XOPEN=700
     LFS=-D_FILE_OFFSET_BITS=64
+    FEATURES=
 fi
 
-: "${CC:=cc}" "${POSIX_LEVEL:=200809L}" "${XOPEN:=}" "${LFS:=}"
+: "${CC:=cc}" "${POSIX_LEVEL:=200809L}" "${XOPEN:=}" "${LFS:=}" "${FEATURES:=}"
 
 XOPEN_DEF=
 if [ -n "$XOPEN" ]; then
@@ -19,7 +20,7 @@ if [ -n "$XOPEN" ]; then
 fi
 
 CFLAGS=${CFLAGS:-"-O2 -g"}
-BASE="-std=c17 -D_POSIX_C_SOURCE=$POSIX_LEVEL $XOPEN_DEF $LFS -Iinclude $CFLAGS -Wall -Wextra -Wpedantic"
+BASE="-std=c17 -D_POSIX_C_SOURCE=$POSIX_LEVEL $XOPEN_DEF $LFS $FEATURES -Iinclude $CFLAGS -Wall -Wextra -Wpedantic"
 if [ "${WERROR:-0}" = 1 ]; then
     BASE="$BASE -Werror"
 fi
