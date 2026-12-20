@@ -640,21 +640,28 @@ def run(args, cwd=None):
     os.close(m)
     return p.returncode, out
 ok = True
+def chk(name, cond, rc=0, out=b''):
+    global ok
+    if not cond:
+        ok = False
+        print('PTYFAIL', name, 'rc=' + str(rc), 'out=' + repr(out[:400]), file=sys.stderr)
 rc, out = run([B + '/tty'])
-ok = ok and rc == 0 and out.strip().startswith(b'/dev/')
+chk('tty', rc == 0 and out.strip().startswith(b'/dev/'), rc, out)
 rc, out = run([B + '/tty', '-s'])
-ok = ok and rc == 0 and out == b''
+chk('tty -s', rc == 0 and out == b'', rc, out)
 rc, out = run([B + '/stty', '-a'])
-ok = ok and rc == 0 and b'speed' in out
+chk('stty -a', rc == 0 and b'speed' in out, rc, out)
 d = tempfile.mkdtemp(prefix='ufo-pty.')
 try:
     grav = d + '/grav'
     cmd = B + '/stty -g > ' + grav + ' && ' + B + '/stty -echo && ' + B + '/stty $(cat ' + grav + ') && ' + B + '/stty -a | grep -q " echo "'
     rc, out = run(['sh', '-c', cmd], cwd=d)
-    ok = ok and rc == 0
+    gtext = open(grav).read()[:400] if os.path.exists(grav) else '<missing>'
+    chk('stty -g restore', rc == 0, rc, out + ('' if rc == 0 else ' g=' + gtext))
     cmd = 'cd ' + d + ' && ' + B + '/nohup sh -c "printf hi"'
     rc, out = run(['sh', '-c', cmd], cwd=d)
-    ok = ok and rc == 0 and os.path.exists(d + '/nohup.out') and open(d + '/nohup.out').read() == 'hi'
+    nohup_ok = os.path.exists(d + '/nohup.out') and open(d + '/nohup.out').read() == 'hi'
+    chk('nohup', rc == 0 and nohup_ok, rc, out + b' listing=' + repr(os.listdir(d)).encode())
 finally:
     shutil.rmtree(d, ignore_errors=True)
 sys.exit(0 if ok else 1)
