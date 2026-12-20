@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -74,6 +75,36 @@ static int parse_count(const char *s, unsigned long long *out)
     else if (*end == 'k' || *end == 'K') { v *= 1024ULL; end++; }
     else if (*end == 'm' || *end == 'M') { v *= 1024ULL * 1024ULL; end++; }
     if (*end != '\0') return -1;
+    *out = v;
+    return 0;
+}
+
+static int parse_legacy_offset(const char *s, unsigned long long *out)
+{
+    int decimal = 0, blocks = 0;
+    size_t len;
+    unsigned long long v = 0, base;
+    size_t i;
+
+    if (*s == '+') s++;
+    len = strlen(s);
+    if (len == 0) return -1;
+    if (s[len - 1] == 'b') { blocks = 1; len--; }
+    if (len > 0 && s[len - 1] == '.') { decimal = 1; len--; }
+    if (len == 0) return -1;
+    base = decimal ? 10ULL : 8ULL;
+    for (i = 0; i < len; i++) {
+        unsigned d;
+        if (s[i] < '0' || s[i] > '9' || (unsigned)(s[i] - '0') >= base)
+            return -1;
+        d = (unsigned)(s[i] - '0');
+        if (v > (ULLONG_MAX - d) / base) return -1;
+        v = v * base + d;
+    }
+    if (blocks) {
+        if (v > ULLONG_MAX / 512ULL) return -1;
+        v *= 512ULL;
+    }
     *out = v;
     return 0;
 }
@@ -233,12 +264,14 @@ int main(int argc, char **argv)
     unsigned char *block, *prev;
     size_t prevlen = 0, blen;
     unsigned long long total = 0;
-    int starred = 0;
+    int starred = 0, modern_opts = 0;
+    size_t nfiles;
 
     cu_init(argv[0]);
     while ((opt = getopt(argc, argv, "A:j:N:t:w:vaibcdosxf")) != -1) {
         switch (opt) {
         case 'A':
+            modern_opts = 1;
             if (strlen(optarg) != 1 || !strchr("doxn", optarg[0])) {
                 cu_error(2, 0, "invalid address base '%s'", optarg);
                 return 2;
@@ -246,12 +279,15 @@ int main(int argc, char **argv)
             addr_base = optarg[0];
             break;
         case 'j':
+            modern_opts = 1;
             if (parse_count(optarg, &skip) != 0) { cu_error(2, 0, "invalid skip '%s'", optarg); return 2; }
             break;
         case 'N':
+            modern_opts = 1;
             if (parse_count(optarg, &limit) != 0) { cu_error(2, 0, "invalid count '%s'", optarg); return 2; }
             break;
         case 't':
+            modern_opts = 1;
             if (parse_type_string(optarg) != 0) { cu_error(2, 0, "invalid type string '%s'", optarg); return 2; }
             break;
         case 'w': {
@@ -266,7 +302,7 @@ int main(int argc, char **argv)
             bsize = (size_t)v;
             break;
         }
-        case 'v': verbose_flag = 1; break;
+        case 'v': modern_opts = 1; verbose_flag = 1; break;
         case 'a': add_type('a', 1); break;
         case 'b': add_type('o', 1); break;
         case 'c': add_type('c', 1); break;
@@ -280,13 +316,30 @@ int main(int argc, char **argv)
         }
     }
     if (ntypes == 0) add_type('o', 2);
-    if (optind == argc) {
+    nfiles = (size_t)(argc - optind);
+    if (!modern_opts && nfiles >= 1 && nfiles <= 2) {
+        const char *last = argv[argc - 1];
+        if (last[0] == '+' || (nfiles == 2 && isdigit((unsigned char)last[0]))) {
+            unsigned long long off;
+            if (parse_legacy_offset(last, &off) != 0) {
+                cu_error(2, 0, "invalid offset '%s'", last);
+                return 2;
+            }
+            if (skip > ULLONG_MAX - off) {
+                cu_error(2, 0, "offset too large");
+                return 2;
+            }
+            skip += off;
+            nfiles--;
+        }
+    }
+    if (nfiles == 0) {
         static char *stdin_args[] = { "-", NULL };
         r.files = stdin_args;
         r.nfiles = 1;
     } else {
         r.files = &argv[optind];
-        r.nfiles = argc - optind;
+        r.nfiles = (int)nfiles;
     }
     block = cu_xmalloc(bsize);
     prev = cu_xmalloc(bsize);
@@ -311,6 +364,13 @@ int main(int argc, char **argv)
         }
         r.skip -= (unsigned long long)nread;
     }
+    if (r.skip > 0) {
+        cu_error(0, 0, "cannot skip past end of input");
+        free(block);
+        free(prev);
+        return 1;
+    }
+    total = skip;
 
     for (;;) {
         int t;

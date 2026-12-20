@@ -37,8 +37,12 @@ POSIX leaves open. Where a choice affects observable output, it is listed here.
 - **`nl` blank lines.** With `-b a -l num`, only every `num`-th consecutive blank
   line is numbered. Unnumbered lines are padded with blanks to the width plus the
   separator length.
-- **`od` output.** Common POSIX type strings and legacy flags are implemented.
-  Legacy `[+]offset` operands from the XSI synopsis are not accepted.
+- **`od` offset and output.** The XSI `[+]offset[.][b]` operand is accepted when no
+  `-A`, `-j`, `-N`, `-t` or `-v` option is present and the operand rules match POSIX:
+  octal bytes by default, decimal with `.`, and 512-byte blocks with `b`. Dumping
+  starts at that offset and addresses begin there, as with `-j`. Common POSIX type
+  strings and legacy `-bcdosx` flags are implemented; float formatting and octal
+  output for high bytes in `-a` are implementation formatting choices.
 - **`pr` tabs.** `-e` expands the named input tab character at the requested gap.
   `-i` converts runs of spaces in the input line to the named output tab character
   where a tab stop is reached.

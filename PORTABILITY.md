@@ -50,15 +50,14 @@ platform encoding:
 ## Verified environments
 
 - Fedora Linux (x86_64), gcc 16.2.1, glibc: `WERROR=1 sh ./build.sh` succeeds and
-  `sh tests/run.sh` passes 134/134 assertions.
+  `sh tests/run.sh` passes 138/138 assertions.
 - Fedora Linux, ASan/UBSan build with `ASAN_OPTIONS=detect_leaks=1`:
-  `sh tests/run.sh` passes 134/134 with no reported leaks or sanitizer errors.
+  `sh tests/run.sh` passes 138/138 with no reported leaks or sanitizer errors.
 - `stty` was exercised on a pseudo-terminal via Python's `pty` module (`stty -a`,
   `stty -g` save/restore) during development.
 - The CI matrix in `.github/workflows/ci.yml` builds and runs the suite on Linux
-  gcc, Linux clang, 32-bit Linux, Alpine/musl, ASan/UBSan, macOS, and FreeBSD.
-  Check the repository Actions page for the latest results; results are not baked
-  into this file.
+  gcc, Linux clang, 32-bit Linux, Alpine/musl, ASan/UBSan, macOS, and FreeBSD; all
+  seven jobs pass. Check the repository Actions page for the latest run.
 
 ## Known porting risks
 

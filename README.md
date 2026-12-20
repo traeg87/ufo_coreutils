@@ -35,7 +35,7 @@ make check                      # build if needed, then run tests/run.sh
 
 ## Testing
 
-`tests/run.sh` is a POSIX `sh` smoke/regression suite (134 assertions). It uses only
+`tests/run.sh` is a POSIX `sh` smoke/regression suite (138 assertions). It uses only
 POSIX shell syntax and runs on the freshly built binaries in `build/bin/`.
 
 ```sh
@@ -44,8 +44,8 @@ make check
 ```
 
 Local verification on Fedora Linux (gcc 16.2.1, glibc): `WERROR=1 sh ./build.sh`,
-`sh tests/run.sh` (134/134), and an ASan/UBSan build with leak detection
-(`ASAN_OPTIONS=detect_leaks=1 sh tests/run.sh`, 134/134) pass. The CI workflow in
+`sh tests/run.sh` (138/138), and an ASan/UBSan build with leak detection
+(`ASAN_OPTIONS=detect_leaks=1 sh tests/run.sh`, 138/138) pass. The CI workflow in
 `.github/workflows/ci.yml` runs the suite on Linux gcc/clang, 32-bit, musl,
 sanitizers, macOS, and FreeBSD. See `CONFORMANCE.md` for exactly what is and is not
 verified.
@@ -83,7 +83,7 @@ the larger utilities:
 | `ln` | `-f`, `-s`, `-L`, `-P`; default physical for hard links. `-i` is an extension. |
 | `ls` | POSIX options `-a -A -1 -C -x -m -d -R -r -t -S -s -i -F -p -n -g -o -q -f -k -H -L -u -c`. Column layout uses locale display widths (`wcwidth`) and terminal width or `COLUMNS`; long-format device numbers decode `dev_t` portably. |
 | `nl` | `-p -b -d -f -h -i -l -n -s -v -w`; `-l` groups consecutive blank lines when numbering all lines. |
-| `od` | `-A`, `-t` types (`a c d f o u x` with sizes), `-j`, `-N`, `-v`, `-w`, and legacy `-a -b -c -d -f -i -o -s -x`. Spacing matches common GNU output for the tested options. Legacy XSI `[+]offset` operands are not implemented. |
+| `od` | `-A`, `-t` types (`a c d f o u x` with sizes), `-j`, `-N`, `-v`, `-w`, and legacy `-a -b -c -d -f -i -o -s -x`. Spacing matches common GNU output for the tested options. XSI `[+]offset[.][b]` operands are accepted. Float formatting and `-a` output for bytes above 0x7f are implementation formatting choices. |
 | `pr` | `+page`, `-h -l -t -w -o -n -s -a -d -f/-F -m -column -e -i -r`; header/trailer layout, form feeds, tab expansion/compression and multi-column layout. |
 | `printf` | Core `%`-conversions and escapes, `%b` with `\0nnn` escapes, character constants, width/precision including `*`. Unsupported length modifiers are ignored. |
 | `sort` | `-b -c -C -d -f -i -k -m -n -o -r -t -u` with `strcoll` collation. `-m` performs a streaming merge of sorted inputs. |
@@ -98,7 +98,6 @@ the larger utilities:
 - GNU extensions (`--help`, `--version`, long options, `--color`, etc.) and POSIX
   utilities that are not part of GNU coreutils (awk, sed, grep, find, ...).
 - Per-utility manual pages. Conformance checklists are in `docs/conformance/`.
-- XSI-only legacy forms not listed above (such as `od` offset operands).
 
 ## Layout
 
@@ -114,5 +113,5 @@ Makefile         thin POSIX make wrapper
 include/cu.h     shared library interface
 lib/             shared code: errors, xalloc, I/O, numbers, modes, signals, users, time
 src/<name>.c     one executable per utility
-tests/run.sh     POSIX sh smoke/regression suite (134 assertions)
+tests/run.sh     POSIX sh smoke/regression suite (138 assertions)
 ```

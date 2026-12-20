@@ -244,6 +244,14 @@ case "$("$BIN/od" -a odtext)" in
     *) bad "od -a" ;;
 esac
 eq "od -w line count" "3" "$(printf '1234567890' | "$BIN/od" -w8 -tx1 | "$BIN/wc" -l | tr -d ' ')"
+printf '0123456789' > odlegacy
+eq "od -j skip address" "0000004 032464 033466 034470
+0000012" "$("$BIN/od" -j4 odlegacy)"
+eq "od XSI offset +4" "0000004 032464 033466 034470
+0000012" "$("$BIN/od" odlegacy +4)"
+eq "od XSI offset 4." "0000004 032464 033466 034470
+0000012" "$("$BIN/od" odlegacy 4.)"
+"$BIN/od" odlegacy +4b >/dev/null 2>&1; eq "od skip past end" 1 $?
 eq "pr -e" "a       b" "$("$BIN/printf" 'a\tb\n' | "$BIN/pr" -t -e)"
 eq "pr -i" "$(printf 'a\tb')" "$(printf 'a       b\n' | "$BIN/pr" -t -i)"
 eq "pr -n width/sep" "  1,x" "$(printf 'x\n' | "$BIN/pr" -t -n,3)"
