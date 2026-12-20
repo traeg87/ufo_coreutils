@@ -657,7 +657,7 @@ try:
     cmd = B + '/stty -g > ' + grav + ' && ' + B + '/stty -echo && ' + B + '/stty $(cat ' + grav + ') && ' + B + '/stty -a | grep -q " echo "'
     rc, out = run(['sh', '-c', cmd], cwd=d)
     gtext = open(grav).read()[:400] if os.path.exists(grav) else '<missing>'
-    chk('stty -g restore', rc == 0, rc, out + ('' if rc == 0 else ' g=' + gtext))
+    chk('stty -g restore', rc == 0, rc, out + (b'' if rc == 0 else b' g=' + gtext.encode()))
     cmd = 'cd ' + d + ' && ' + B + '/nohup sh -c "printf hi"'
     rc, out = run(['sh', '-c', cmd], cwd=d)
     nohup_ok = os.path.exists(d + '/nohup.out') and open(d + '/nohup.out').read() == 'hi'
