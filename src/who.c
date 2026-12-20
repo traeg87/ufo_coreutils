@@ -21,7 +21,7 @@
 #define OLD_TIME 4
 #endif
 
-#if defined(__GLIBC__) || defined(__linux__)
+#if defined(__GLIBC__) || defined(__linux__) || defined(__APPLE__)
 extern int utmpxname(const char *);
 #endif
 
@@ -103,7 +103,9 @@ static void print_user(const struct utmpx *u)
         printf(" %-6s %-8ld", ibuf, (long)u->ut_pid);
     }
     if (opt_dead && u->ut_type == DEAD_PROCESS) {
-#if defined(__GLIBC__)
+#if defined(__APPLE__)
+        /* Darwin's struct utmpx has no exit-status member. */
+#elif defined(__linux__) || defined(__GLIBC__)
         printf(" %d/%d", (int)u->ut_exit.__e_termination,
                (int)u->ut_exit.__e_exit);
 #else

@@ -10,6 +10,27 @@
 #include <unistd.h>
 
 static int recursive_flag, nofollow_flag, status;
+static char follow_mode = 'P';
+
+struct dinode { dev_t dev; ino_t ino; };
+static struct dinode *seen_nodes;
+static size_t n_seen, cap_seen;
+
+/* Return 1 when this directory was not visited before. */
+static int mark_visited(dev_t dev, ino_t ino)
+{
+    size_t k;
+    for (k = 0; k < n_seen; k++)
+        if (seen_nodes[k].dev == dev && seen_nodes[k].ino == ino) return 0;
+    if (n_seen == cap_seen) {
+        cap_seen = cap_seen ? cap_seen * 2 : 32;
+        seen_nodes = cu_xrealloc(seen_nodes, cap_seen * sizeof *seen_nodes);
+    }
+    seen_nodes[n_seen].dev = dev;
+    seen_nodes[n_seen].ino = ino;
+    n_seen++;
+    return 1;
+}
 static uid_t target_uid;
 static gid_t target_gid;
 
@@ -111,8 +132,11 @@ static void walk(const char *path, int top)
         return;
     }
     if (S_ISLNK(st.st_mode)) {
-        if (!top) return;
-        if (nofollow_flag) {
+        int follow;
+        if (!recursive_flag) follow = !nofollow_flag;
+        else if (nofollow_flag) follow = 0;
+        else follow = (follow_mode == 'L') || (top && follow_mode == 'H');
+        if (!follow) {
             change_one(path, 1);
             return;
         }
@@ -123,10 +147,14 @@ static void walk(const char *path, int top)
         }
     }
     if (S_ISDIR(st.st_mode)) {
+        if (!mark_visited(st.st_dev, st.st_ino)) return;
         if (recursive_flag) {
             DIR *d = opendir(path);
             struct dirent *de;
-            if (d) {
+            if (!d) {
+                cu_error(0, errno, "cannot open directory '%s'", path);
+                status = 1;
+            } else {
                 while ((de = readdir(d)) != NULL) {
                     char *child;
                     if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
@@ -149,18 +177,22 @@ int main(int argc, char **argv)
     int opt, i;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "Rh")) != -1) {
+    while ((opt = getopt(argc, argv, "RhHLP")) != -1) {
         switch (opt) {
         case 'R': recursive_flag = 1; break;
         case 'h': nofollow_flag = 1; break;
+        case 'H': follow_mode = 'H'; break;
+        case 'L': follow_mode = 'L'; break;
+        case 'P': follow_mode = 'P'; break;
         default: return 2;
         }
     }
     if (argc - optind < 2) {
-        cu_error(2, 0, "usage: chown [-Rh] owner[:group] file...");
+        cu_error(2, 0, "usage: chown [-h] owner[:group] file... | chown -R [-H|-L|-P] owner[:group] file...");
         return 2;
     }
     if (parse_ids(argv[optind++]) != 0) return 1;
     for (i = optind; i < argc; i++) walk(argv[i], 1);
+    free(seen_nodes);
     return status;
 }

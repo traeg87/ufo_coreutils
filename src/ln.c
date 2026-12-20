@@ -5,7 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static int force_flag, interactive_flag;
+static int force_flag, interactive_flag, logical_flag;
 
 static char *base_name(const char *path)
 {
@@ -51,17 +51,19 @@ int main(int argc, char **argv)
     struct stat tst;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "fis")) != -1) {
+    while ((opt = getopt(argc, argv, "fisLP")) != -1) {
         switch (opt) {
         case 'f': force_flag = 1; interactive_flag = 0; break;
         case 'i': interactive_flag = 1; force_flag = 0; break;
         case 's': symbolic = 1; break;
+        case 'L': logical_flag = 1; break;
+        case 'P': logical_flag = 0; break;
         default: return 2;
         }
     }
     nsrc = argc - optind - 1;
     if (nsrc < 1) {
-        cu_error(2, 0, "usage: ln [-fis] target [linkname]");
+        cu_error(2, 0, "usage: ln [-fs] [-L|-P] target [linkname]");
         return 2;
     }
     target = argv[argc - 1];
@@ -105,9 +107,28 @@ int main(int argc, char **argv)
             }
         }
         if (!exists) {
-            int r = symbolic ? symlink(argv[i], dst) : link(argv[i], dst);
+            int r;
+            if (symbolic) {
+                r = symlink(argv[i], dst);
+            } else if (logical_flag) {
+                char *resolved = realpath(argv[i], NULL);
+                if (!resolved) {
+                    cu_error(0, errno, "'%s' -> '%s'", dst, argv[i]);
+                    status = 1;
+                    free(dst);
+                    continue;
+                }
+                r = link(resolved, dst);
+                if (r != 0) cu_error(0, errno, "'%s' -> '%s'", dst, argv[i]);
+                free(resolved);
+            } else {
+                r = link(argv[i], dst);
+            }
             if (r != 0) {
-                cu_error(0, errno, "'%s' -> '%s'", dst, argv[i]);
+                if (!(logical_flag && !symbolic)) {
+                    /* diagnostic already printed for the -L case */
+                }
+                if (symbolic || !logical_flag) cu_error(0, errno, "'%s' -> '%s'", dst, argv[i]);
                 status = 1;
             }
         } else {

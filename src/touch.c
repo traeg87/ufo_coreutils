@@ -32,7 +32,7 @@ static int parse_touch_time(const char *s, struct timespec *ts)
 
     if (dot) {
         mainlen = (size_t)(dot - s);
-        if (strlen(dot + 1) != 2 || parse_digits(dot + 1, 2, &sec) != 0 || sec > 61)
+        if (strlen(dot + 1) != 2 || parse_digits(dot + 1, 2, &sec) != 0 || sec > 60)
             return -1;
     }
     if (mainlen == 8) {
@@ -73,29 +73,118 @@ static int parse_touch_time(const char *s, struct timespec *ts)
     return 0;
 }
 
+
+static int is_leap(int y)
+{
+    return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+}
+
+static int days_in_month(int y, int m)
+{
+    static const int md[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    if (m == 2 && is_leap(y)) return 29;
+    return md[m - 1];
+}
+
+static long long days_from_civil(int y, int m, int d)
+{
+    long long yy = y - (m <= 2);
+    long long era = (yy >= 0 ? yy : yy - 399) / 400;
+    unsigned yoe = (unsigned)(yy - era * 400);
+    unsigned doy = (unsigned)((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1);
+    unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + (long long)doe - 719468;
+}
+
+/* Parse the POSIX touch -d form: YYYY-MM-DD[T ]hh:mm:ss[.frac][Z]. */
+static int parse_iso_time(const char *s, struct timespec *ts)
+{
+    const char *p = s;
+    int year = 0, mon, day, hour, min, sec;
+    int ndig = 0;
+    long nsec = 0;
+    int utc = 0;
+    int mdays;
+
+    while (*p >= '0' && *p <= '9') {
+        if (ndig < 9) year = year * 10 + (*p - '0');
+        ndig++;
+        p++;
+    }
+    if (ndig < 4 || *p != '-') return -1;
+    p++;
+    if (parse_digits(p, 2, &mon) != 0 || p[2] != '-') return -1;
+    p += 3;
+    if (parse_digits(p, 2, &day) != 0) return -1;
+    p += 2;
+    if (*p != 'T' && *p != ' ') return -1;
+    p++;
+    if (parse_digits(p, 2, &hour) != 0 || p[2] != ':') return -1;
+    p += 3;
+    if (parse_digits(p, 2, &min) != 0 || p[2] != ':') return -1;
+    p += 3;
+    if (parse_digits(p, 2, &sec) != 0) return -1;
+    p += 2;
+    if (*p == '.' || *p == ',') {
+        int scale = 100000000;
+        p++;
+        if (!(*p >= '0' && *p <= '9')) return -1;
+        while (*p >= '0' && *p <= '9') {
+            if (scale > 0) { nsec += (*p - '0') * scale; scale /= 10; }
+            p++;
+        }
+    }
+    if (*p == 'Z') { utc = 1; p++; }
+    if (*p != '\0') return -1;
+    if (mon < 1 || mon > 12 || day < 1 || hour > 23 || min > 59 || sec > 60)
+        return -1;
+    mdays = days_in_month(year, mon);
+    if (day > mdays) return -1;
+
+    if (utc) {
+        long long days = days_from_civil(year, mon, day);
+        ts->tv_sec = (time_t)(days * 86400LL + hour * 3600LL + min * 60LL + sec);
+    } else {
+        struct tm tm;
+        memset(&tm, 0, sizeof tm);
+        tm.tm_year = year - 1900;
+        tm.tm_mon = mon - 1;
+        tm.tm_mday = day;
+        tm.tm_hour = hour;
+        tm.tm_min = min;
+        tm.tm_sec = sec;
+        tm.tm_isdst = -1;
+        ts->tv_sec = mktime(&tm);
+        if (ts->tv_sec == (time_t)-1) return -1;
+    }
+    ts->tv_nsec = nsec;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int opt, status = 0, i;
     int a_only = 0, m_only = 0, no_create = 0;
-    const char *ref_file = NULL, *time_str = NULL;
+    const char *ref_file = NULL, *time_str = NULL, *date_str = NULL;
     struct timespec base[2];
     struct timespec now_ts;
     int have_base = 0;
     int do_atime, do_mtime;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "acmr:t:")) != -1) {
+    while ((opt = getopt(argc, argv, "acmr:t:d:")) != -1) {
         switch (opt) {
         case 'a': a_only = 1; break;
         case 'c': no_create = 1; break;
         case 'm': m_only = 1; break;
-        case 'r': ref_file = optarg; time_str = NULL; break;
-        case 't': time_str = optarg; ref_file = NULL; break;
+        case 'r': ref_file = optarg; time_str = NULL; date_str = NULL; break;
+        case 't': time_str = optarg; ref_file = NULL; date_str = NULL; break;
+        case 'd': date_str = optarg; ref_file = NULL; time_str = NULL; break;
         default: return 2;
         }
     }
     if (optind == argc) {
-        cu_error(2, 0, "usage: touch [-acm] [-r ref_file | -t time] file...");
+        cu_error(2, 0, "usage: touch [-acm] [-r ref_file | -t time | -d date_time] file...");
         return 2;
     }
     do_atime = !m_only || a_only;
@@ -114,6 +203,14 @@ int main(int argc, char **argv)
         struct timespec ts;
         if (parse_touch_time(time_str, &ts) != 0) {
             cu_error(0, 0, "invalid date/time '%s'", time_str);
+            return 1;
+        }
+        base[0] = base[1] = ts;
+        have_base = 1;
+    } else if (date_str) {
+        struct timespec ts;
+        if (parse_iso_time(date_str, &ts) != 0) {
+            cu_error(0, 0, "invalid date/time '%s'", date_str);
             return 1;
         }
         base[0] = base[1] = ts;

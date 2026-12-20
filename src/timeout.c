@@ -1,7 +1,6 @@
 #include "cu.h"
 
 #include <errno.h>
-#include <math.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +24,7 @@ static int parse_duration(const char *s, struct timespec *out)
     if (!s || !*s) return -1;
     errno = 0;
     v = strtold(s, &end);
-    if (errno || end == s || !(v >= 0) || !isfinite((double)v)) return -1;
+    if (errno || end == s || !(v >= 0) || v > 1e15L) return -1;
     if (*end) {
         switch (*end) {
         case 's': mult = 1.0L; break;

@@ -280,6 +280,17 @@ mkdir coldir && : > coldir/a && : > coldir/b && : > coldir/c && : > coldir/d && 
 eq "ls -C columns" "1" "$(COLUMNS=20 "$BIN/ls" -C coldir | "$BIN/wc" -l | tr -d ' ')"
 "$BIN/who" -b > /dev/null; eq "who -b status" 0 $?
 
+
+printf x > lntarget
+"$BIN/ln" -s lntarget lnsym
+"$BIN/ln" -L lnsym lnlogical
+"$BIN/test" ! -L lnlogical; eq "ln -L dereferences" 0 $?
+"$BIN/ln" -P lnsym lnphysical
+"$BIN/test" -L lnphysical; eq "ln -P links symlink" 0 $?
+"$BIN/touch" -d 2007-11-12T10:15:30Z tdiso
+eq "touch -d status" 0 $?
+"$BIN/touch" -d bad-date tdiso 2>/dev/null; eq "touch -d invalid" 1 $?
+
 # ---------------------------------------------------------------- summary
 printf 'passed: %d, failed: %d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
