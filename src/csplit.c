@@ -319,7 +319,11 @@ int main(int argc, char **argv)
     if (write_range(cur, nlines) != 0) status = 1;
 done:
     if (status != 0) cleanup();
-    for (si = 0; si < nspecs; si++) if (specs[si].has_re) regfree(&specs[si].re);
+    for (si = 0; si < nspecs; si++) {
+        if (specs[si].has_re) regfree(&specs[si].re);
+        free(specs[si].pattern);
+        specs[si].pattern = NULL;
+    }
     for (si = 0; si < nlines; si++) free(lines[si]);
     free(lines);
     free(specs);

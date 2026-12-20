@@ -9,10 +9,12 @@
 #include <sys/stat.h>
 #include <stdbool.h>
 
-/* Portable names for the nanosecond timestamp fields of struct stat. */
+/* Portable names for the access/modification timestamp fields of struct stat.
+ * Apple libc does not expose st_atim/st_mtim under strict POSIX feature macros,
+ * so fall back to whole-second st_atime/st_mtime there. */
 #if defined(__APPLE__)
-#define CU_ST_ATIM(st) ((st)->st_atimespec)
-#define CU_ST_MTIM(st) ((st)->st_mtimespec)
+#define CU_ST_ATIM(st) ((struct timespec){ (st)->st_atime, 0 })
+#define CU_ST_MTIM(st) ((struct timespec){ (st)->st_mtime, 0 })
 #else
 #define CU_ST_ATIM(st) ((st)->st_atim)
 #define CU_ST_MTIM(st) ((st)->st_mtim)

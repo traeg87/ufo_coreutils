@@ -243,7 +243,13 @@ int main(int argc, char **argv)
         return 2;
     }
     if (read_all(argv[optind], &l1, &n1) != 0) return 1;
-    if (read_all(argv[optind + 1], &l2, &n2) != 0) return 1;
+    if (read_all(argv[optind + 1], &l2, &n2) != 0) {
+        size_t k;
+        for (k = 0; k < n1; k++) { free(l1[k].f); free(l1[k].buf); }
+        free(l1);
+        free(outs);
+        return 1;
+    }
 
     i = 0;
     j = 0;
@@ -279,6 +285,13 @@ int main(int argc, char **argv)
     }
     if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
     (void)nouts;
+    {
+        size_t k;
+        for (k = 0; k < n1; k++) { free(l1[k].f); free(l1[k].buf); }
+        for (k = 0; k < n2; k++) { free(l2[k].f); free(l2[k].buf); }
+        free(l1);
+        free(l2);
+    }
     free(outs);
     return status;
 }

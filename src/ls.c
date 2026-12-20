@@ -13,6 +13,10 @@
 #endif
 #include <time.h>
 #include <unistd.h>
+#ifdef TIOCGWINSZ
+#include <sys/ioctl.h>
+#endif
+#include <wchar.h>
 
 static int opt_a, opt_A, opt_l, opt_d, opt_R, opt_r, opt_t, opt_S;
 static int opt_s, opt_i, opt_F, opt_p, opt_n, opt_g, opt_o, opt_q;
@@ -29,6 +33,66 @@ struct entry {
 };
 
 static int long_mode(void) { return opt_l || opt_n || opt_g || opt_o; }
+
+/* Portable major/minor decoding. Linux glibc/musl expose major()/minor()
+ * through <sys/sysmacros.h>; the BSDs and macOS keep their own dev_t layouts. */
+static unsigned long dev_major(dev_t d)
+{
+#if defined(__linux__) || defined(__GLIBC__)
+    return (unsigned long)major(d);
+#elif defined(__APPLE__)
+    return (unsigned long)(((unsigned long long)d >> 24) & 0xff);
+#elif defined(__FreeBSD__)
+    return (unsigned long)((((unsigned long long)d >> 32) & 0xffffff00ULL) |
+                           (((unsigned long long)d >> 8) & 0xffULL));
+#else
+    return (unsigned long)(((unsigned long long)d >> 8) & 0xff);
+#endif
+}
+
+static unsigned long dev_minor(dev_t d)
+{
+#if defined(__linux__) || defined(__GLIBC__)
+    return (unsigned long)minor(d);
+#elif defined(__APPLE__)
+    return (unsigned long)((unsigned long long)d & 0xffffff);
+#elif defined(__FreeBSD__)
+    return (unsigned long)((((unsigned long long)d >> 24) & 0xff00ULL) |
+                           ((unsigned long long)d & 0xffff00ffULL));
+#else
+    return (unsigned long)((unsigned long long)d & 0xffffff);
+#endif
+}
+
+static int char_width(wchar_t wc)
+{
+    int w = wcwidth(wc);
+    return w < 0 ? 1 : w;
+}
+
+/* Display width of a name in the current locale, in terminal columns. */
+static size_t display_width(const char *s)
+{
+    mbstate_t st;
+    size_t left = strlen(s), total = 0;
+    memset(&st, 0, sizeof st);
+    while (left > 0) {
+        wchar_t wc;
+        size_t n = mbrtowc(&wc, s, left, &st);
+        if (n == 0) break;
+        if (n == (size_t)-1 || n == (size_t)-2) {
+            memset(&st, 0, sizeof st);
+            total++;
+            s++;
+            left--;
+            continue;
+        }
+        total += (size_t)char_width(wc);
+        s += n;
+        left -= n;
+    }
+    return total;
+}
 
 static char *join_path(const char *dir, const char *name)
 {
@@ -161,7 +225,7 @@ static void print_list(struct entry *ents, size_t n)
             if (S_ISCHR(e->st.st_mode) || S_ISBLK(e->st.st_mode)) {
                 char tmp[64];
                 snprintf(tmp, sizeof tmp, "%lu, %lu",
-                         (unsigned long)major(e->st.st_rdev), (unsigned long)minor(e->st.st_rdev));
+                         dev_major(e->st.st_rdev), dev_minor(e->st.st_rdev));
                 d = (int)strlen(tmp);
             } else {
                 d = num_digits((unsigned long long)e->st.st_size);
@@ -207,7 +271,7 @@ static void print_list(struct entry *ents, size_t n)
             if (S_ISCHR(e->st.st_mode) || S_ISBLK(e->st.st_mode)) {
                 char tmp[64];
                 snprintf(tmp, sizeof tmp, "%lu, %lu",
-                         (unsigned long)major(e->st.st_rdev), (unsigned long)minor(e->st.st_rdev));
+                         dev_major(e->st.st_rdev), dev_minor(e->st.st_rdev));
                 printf("%*s ", width_size, tmp);
             } else {
                 printf("%*llu ", width_size, (unsigned long long)e->st.st_size);
@@ -263,10 +327,18 @@ static void print_list(struct entry *ents, size_t n)
         int width = 80;
         int cols, rows, c, r;
         const char *cols_env = getenv("COLUMNS");
+#ifdef TIOCGWINSZ
+        {
+            struct winsize ws;
+            if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
+                width = ws.ws_col;
+        }
+#endif
         if (cols_env && atoi(cols_env) > 0) width = atoi(cols_env);
         for (k = 0; k < n; k++) {
             names[k] = display_name(&ents[k]);
-            if ((int)strlen(names[k]) > display_len_max) display_len_max = (int)strlen(names[k]);
+            if ((int)display_width(names[k]) > display_len_max)
+                display_len_max = (int)display_width(names[k]);
         }
         cols = width / (display_len_max + 2);
         if (cols < 1) cols = 1;
@@ -285,7 +357,7 @@ static void print_list(struct entry *ents, size_t n)
                                                   : (size_t)r * (size_t)cols + (size_t)c;
                 if (idx >= n) continue;
                 fputs(names[idx], stdout);
-                if (c < last_col) put_spaces(display_len_max + 2 - (int)strlen(names[idx]));
+                if (c < last_col) put_spaces(display_len_max + 2 - (int)display_width(names[idx]));
             }
             putchar('\n');
         }
@@ -417,6 +489,7 @@ int main(int argc, char **argv)
         }
     }
     longf = long_mode();
+    if (format_mode == 0 && !longf) format_mode = isatty(STDOUT_FILENO) ? 'C' : '1';
     if (argc - optind == 0) {
         static char *dot_args[] = { ".", NULL };
         argv = dot_args;

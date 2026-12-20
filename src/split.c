@@ -37,6 +37,7 @@ static int next_output(void)
         status = 1;
         return -1;
     }
+    free(out_name);
     out_name = name;
     out_fd = open(name, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (out_fd < 0) {

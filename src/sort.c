@@ -359,9 +359,13 @@ int main(int argc, char **argv)
                 if (!check_quiet)
                     fprintf(stderr, "%s: %s:%d: disorder: %s\n", cu_prog,
                             path ? path : "-", i + 1, lines.v[i]);
+                for (i = 0; i < (int)lines.n; i++) free(lines.v[i]);
+                free(lines.v);
                 return 1;
             }
         }
+        for (i = 0; i < (int)lines.n; i++) free(lines.v[i]);
+        free(lines.v);
         return 0;
     }
     if (nfiles == 0) {
@@ -396,5 +400,8 @@ int main(int argc, char **argv)
     }
     for (i = 0; i < (int)lines.n; i++) free(lines.v[i]);
     free(lines.v);
+    for (i = 0; i < (int)nspecs; i++) free(key_specs[i]);
+    free(key_specs);
+    free(keys);
     return status;
 }

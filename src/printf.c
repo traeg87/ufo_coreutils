@@ -159,11 +159,19 @@ static void emit_ld(const char *fmt, long double v)
 
 static void emit_s(const char *fmt, const char *s)
 {
-    int n = snprintf(NULL, 0, fmt, s);
+    size_t cap = 64;
     char *b;
-    if (n < 0) { status = 1; return; }
-    b = cu_xmalloc((size_t)n + 1);
-    snprintf(b, (size_t)n + 1, fmt, s);
+    int n;
+    if (!fmt) return;
+    if (!s) s = "";
+    for (;;) {
+        b = cu_xmalloc(cap);
+        n = snprintf(b, cap, fmt, s);
+        if (n < 0) { status = 1; free(b); return; }
+        if ((size_t)n < cap) break;
+        free(b);
+        cap = (size_t)n + 1;
+    }
     out_mem(b, (size_t)n);
     free(b);
 }

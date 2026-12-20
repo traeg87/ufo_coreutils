@@ -175,5 +175,10 @@ int main(int argc, char **argv)
         }
     }
     if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+    if (mnts) {
+        size_t a;
+        for (a = 0; a < nmnts; a++) { free(mnts[a].src); free(mnts[a].dir); }
+        free(mnts);
+    }
     return status;
 }
