@@ -220,9 +220,10 @@ eq "ls -l mode" "1" "$("$BIN/ls" -l ldir | sed -n '2p' | awk '{print ($1 ~ /^-/)
 eq "ls -r" "sub
 b
 a" "$("$BIN/ls" -r -1 ldir)"
-eq "ls -S" "sub
-b
-a" "$("$BIN/ls" -S -1 ldir)"
+mkdir sdir && printf a > sdir/a && printf bbb > sdir/b && printf cc > sdir/c
+eq "ls -S" "b
+c
+a" "$("$BIN/ls" -S -1 sdir)"
 "$BIN/df" -P . > dfout; eq "df" 0 $?
 eq "df header" 1 "$(grep -c 'Mounted on' dfout)"
 "$BIN/du" -s ldir > duout; eq "du status" 0 $?

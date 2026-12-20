@@ -173,7 +173,7 @@ jobs:
       - name: Install s390x cross compiler and qemu
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-s390x-linux-gnu qemu-user-static
+          sudo apt-get install -y gcc-s390x-linux-gnu qemu-user
       - name: Configure, build and test on big-endian s390x
         env:
           CC: s390x-linux-gnu-gcc
@@ -184,7 +184,7 @@ jobs:
           for f in "$BINABS"/*; do
             case "$f" in *.s390x) continue;; esac
             mv "$f" "$f.s390x"
-            printf '#!/bin/sh\nexec qemu-s390x-static -0 "$0" -L /usr/s390x-linux-gnu "%s.s390x" "$@"\n' "$f" > "$f"
+            printf '#!/bin/sh\nexec qemu-s390x -0 "$0" -L /usr/s390x-linux-gnu "%s.s390x" "$@"\n' "$f" > "$f"
             chmod +x "$f"
           done
           sh ./tests/run.sh

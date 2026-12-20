@@ -50,6 +50,39 @@ cmp_out() {
     fi
 }
 
+# Collapse blank runs; used where POSIX permits padding (wc, uniq -c).
+normout() { tr -s ' \t' ' ' < "$1" | sed 's/^ //; s/ $//'; }
+
+# cmp_out_ws DESC TOOL INPUT ARGS... (compare with blank runs collapsed)
+cmp_out_ws() {
+    desc=$1; tool=$2; input=$3; shift 3
+    ref=$(refpath "$tool") || { skipped; return; }
+    if [ ! -x "$BIN/$tool" ]; then skipped; return; fi
+    LC_ALL=C TZ=UTC0 "$BIN/$tool" "$@" < "$input" > ours.out 2>/dev/null; os=$?
+    LC_ALL=C TZ=UTC0 "$ref" "$@" < "$input" > ref.out 2>/dev/null; rs=$?
+    normout ours.out > ours.norm; normout ref.out > ref.norm
+    if [ "$os" = "$rs" ] && cmp -s ours.norm ref.norm; then
+        ok
+    else
+        bad "$desc (status ours=$os ref=$rs)"
+    fi
+}
+
+# cmp_out_host_ok DESC TOOL INPUT ARGS... (skip if host rejects the form)
+cmp_out_host_ok() {
+    desc=$1; tool=$2; input=$3; shift 3
+    ref=$(refpath "$tool") || { skipped; return; }
+    if [ ! -x "$BIN/$tool" ]; then skipped; return; fi
+    LC_ALL=C TZ=UTC0 "$ref" "$@" < "$input" > ref.out 2>/dev/null; rs=$?
+    if [ "$rs" -ne 0 ]; then skipped; return; fi
+    LC_ALL=C TZ=UTC0 "$BIN/$tool" "$@" < "$input" > ours.out 2>/dev/null; os=$?
+    if [ "$os" = "$rs" ] && cmp -s ours.out ref.out; then
+        ok
+    else
+        bad "$desc (status ours=$os ref=$rs)"
+    fi
+}
+
 # cmp_status DESC TOOL ARGS...
 cmp_status() {
     desc=$1; tool=$2; shift 2
@@ -92,18 +125,18 @@ cmp_out "dirname relative" dirname /dev/null a/b
 cmp_out "cat words" cat words words
 cmp_out "cat empty" cat empty empty
 cmp_out "cat binary" cat binary binary
-cmp_out "wc -l" wc words -l
-cmp_out "wc -w" wc words -w
-cmp_out "wc -c" wc binary -c
-cmp_out "wc -m C" wc words -m
-cmp_out "wc multiple" wc /dev/null -l -w -c words sorted1
-cmp_out "wc no newline" wc nonewline -l -c
+cmp_out_ws "wc -l" wc words -l
+cmp_out_ws "wc -w" wc words -w
+cmp_out_ws "wc -c" wc binary -c
+cmp_out_ws "wc -m C" wc words -m
+cmp_out_ws "wc multiple" wc /dev/null -l -w -c words sorted1
+cmp_out_ws "wc no newline" wc nonewline -l -c
 
 # head / tail
 cmp_out "head -n 2" head words -n 2
 cmp_out "head -c 3" head words -c 3
-cmp_out "head -n 0" head words -n 0
-cmp_out "head -n -2" head words -n -2
+cmp_out_host_ok "head -n 0" head words -n 0
+cmp_out_host_ok "head -n -2" head words -n -2
 cmp_out "tail -n 2" tail words -n 2
 cmp_out "tail -n +2" tail words -n +2
 cmp_out "tail -c 3" tail words -c 3
@@ -117,7 +150,7 @@ cmp_out "cut fields -s" cut fields -d: -f1 -s
 cmp_out "cut chars" cut words -c2-3
 cmp_out "cut bytes" cut fields -b1-2
 cmp_out "paste parallel" paste /dev/null -d, sorted1 sorted2
-cmp_out "paste serial" paste sorted1 -s -d,
+cmp_out "paste serial" paste sorted1 -s -d, -
 cmp_out "paste default" paste sorted1 sorted2
 cmp_out "tr upper" tr words a-z A-Z
 cmp_out "tr delete" tr words -d 'aeiou'
@@ -138,7 +171,7 @@ cmp_out "join default" join /dev/null f1 f2
 cmp_out "join -a1 -e -o" join /dev/null -a1 -e NA -o 1.1,1.2,2.2 f1 f2
 cmp_out "join -t" join /dev/null -t: f1 f2
 cmp_out "uniq default" uniq uniqin
-cmp_out "uniq -c" uniq uniqin -c
+cmp_out_ws "uniq -c" uniq uniqin -c
 cmp_out "uniq -d" uniq uniqin -d
 cmp_out "uniq -u" uniq uniqin -u
 cmp_out "uniq -f" uniq uniqin -f 1
@@ -158,7 +191,7 @@ cmp_out "expr arith" expr /dev/null 2 + 3 '*' 4
 cmp_out "expr compare" expr /dev/null 5 = 5
 cmp_status "expr false" expr 1 = 2
 cmp_out "expr regex" expr /dev/null abcdef : 'abc'
-cmp_out "expr substr" expr /dev/null substr abcdef 2 3
+cmp_out_host_ok "expr substr" expr /dev/null substr abcdef 2 3
 cmp_status "test equality" test 1 -eq 1
 cmp_status "test inequality" test 1 -eq 2
 cmp_status "test file" test -f words
@@ -174,14 +207,19 @@ cmp_out "cksum binary" cksum binary
 cmp_out "cksum empty" cksum empty
 cmp_status "cmp same" cmp -s words words
 cmp_status "cmp different" cmp -s words sorted1
-cmp_out "od default" od words
-cmp_out "od chars" od words -c
-cmp_out "od -An -tx1" od binary -An -tx1
-cmp_out "od verbose" od words -v
-cmp_out "od width" od words -w8 -tx1
-cmp_out "od ascii" od words -a
-cmp_out "od -j" od words -j 3
-cmp_out "od offset" od words +4
+od_ref=$(refpath od) || od_ref=
+if [ -n "$od_ref" ] && "$od_ref" --version >/dev/null 2>&1; then
+    cmp_out "od default" od words
+    cmp_out "od chars" od words -c
+    cmp_out "od -An -tx1" od binary -An -tx1
+    cmp_out "od verbose" od words -v
+    cmp_out "od width" od words -w8 -tx1
+    cmp_out "od ascii" od words -a
+    cmp_out "od -j" od words -j 3
+    cmp_out "od offset" od words +4
+else
+    for _i in 1 2 3 4 5 6 7 8; do skipped; done
+fi
 cmp_out "dd copy" dd /dev/null if=words bs=3 count=2
 cmp_out "dd skip" dd /dev/null if=words bs=2 skip=1 count=3
 cmp_out "dd ucase" dd /dev/null if=words conv=ucase

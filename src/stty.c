@@ -18,7 +18,11 @@ static const struct bool_opt bools[] = {
     { "ignbrk", 0, IGNBRK }, { "brkint", 0, BRKINT }, { "ignpar", 0, IGNPAR },
     { "parmrk", 0, PARMRK }, { "inpck", 0, INPCK }, { "istrip", 0, ISTRIP },
     { "inlcr", 0, INLCR }, { "igncr", 0, IGNCR }, { "icrnl", 0, ICRNL },
-    { "ixon", 0, IXON }, { "ixany", 0, IXANY }, { "ixoff", 0, IXOFF },
+    { "ixon", 0, IXON },
+#ifdef IXANY
+    { "ixany", 0, IXANY },
+#endif
+    { "ixoff", 0, IXOFF },
 #ifdef IMAXBEL
     { "imaxbel", 0, IMAXBEL },
 #endif

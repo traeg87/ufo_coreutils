@@ -31,6 +31,10 @@ script; see `CONFORMANCE.md` for the current CI status.
 
 | Area | Difference | Classification |
 | --- | --- | --- |
+| Whitespace padding | GNU coreutils 9.7+ pads `wc` counts to a fixed width on stdin; BSD tools pad counts differently. | `wc` and `uniq -c` comparisons collapse blank runs; POSIX permits blank padding. |
+| `od` output layout | BSD/macOS `od` differs from GNU `od` in offsets, spacing, and `-a` names. | `od` cases run only when host `od` is GNU; own tests cover `od` on all platforms. |
+| `head -n 0` / `head -n -2` | BSD/macOS `head` rejects zero and negative counts; ours accepts them (GNU-compatible, tested in `tests/run.sh`). | Differential skips a form when the host rejects it. |
+| `expr substr` | BSD/macOS `expr` rejects `substr`; ours implements it and `tests/run.sh` checks it. | Differential skips when the host rejects it. |
 | `echo` backslash escapes | Our `echo` interprets XSI escapes (`\t`, `\c`, etc.); GNU `/bin/echo` default does not. | POSIX XSI choice; documented in `DECISIONS.md`. Plain text output matches and is covered indirectly. |
 | `od -a` bytes >= 0x80 | Our `-a` prints octal for bytes above ASCII; GNU prints names such as `del`. | POSIX leaves the exact character names/formatting implementation-defined; documented in `DECISIONS.md`. |
 | `od -f` | Our float columns use our own spacing/precision format. | POSIX allows implementation formatting details; documented in `DECISIONS.md`. |
