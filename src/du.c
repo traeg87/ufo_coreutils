@@ -83,16 +83,26 @@ static unsigned long long du_path(const char *path, int top, dev_t rootdev, int 
             cu_error(0, errno, "%s", path);
             status = 1;
         } else {
+            char **names = NULL;
+            size_t nnames = 0, capnames = 0, k;
             while ((de = readdir(d)) != NULL) {
-                char *child;
-                int cok = 1;
                 if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
                     continue;
-                child = join_path(path, de->d_name);
-                total += du_path(child, 0, rootdev, &cok);
-                free(child);
+                if (nnames == capnames) {
+                    capnames = capnames ? capnames * 2 : 16;
+                    names = cu_xrealloc(names, capnames * sizeof *names);
+                }
+                names[nnames++] = cu_xstrdup(de->d_name);
             }
             closedir(d);
+            for (k = 0; k < nnames; k++) {
+                char *child = join_path(path, names[k]);
+                int cok = 1;
+                total += du_path(child, 0, rootdev, &cok);
+                free(child);
+                free(names[k]);
+            }
+            free(names);
         }
         if (sflag) {
             if (top) print_size(total, path);

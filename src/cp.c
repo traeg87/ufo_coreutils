@@ -167,20 +167,30 @@ static int copy_dir(const char *src, const char *dst, const struct stat *sst,
         cu_error(0, errno, "cannot open directory '%s'", src);
         return -1;
     }
-    while ((de = readdir(d)) != NULL) {
-        char *s2, *d2;
-        if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
-            continue;
-        s2 = join_path(src, de->d_name);
-        d2 = join_path(dst, de->d_name);
-        {
+    {
+        char **names = NULL;
+        size_t nnames = 0, capnames = 0, k;
+        while ((de = readdir(d)) != NULL) {
+            if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+                continue;
+            if (nnames == capnames) {
+                capnames = capnames ? capnames * 2 : 16;
+                names = cu_xrealloc(names, capnames * sizeof *names);
+            }
+            names[nnames++] = cu_xstrdup(de->d_name);
+        }
+        closedir(d);
+        for (k = 0; k < nnames; k++) {
+            char *s2 = join_path(src, names[k]);
+            char *d2 = join_path(dst, names[k]);
             int dummy = 0;
             if (copy_entry(s2, d2, o, 0, &dummy) != 0) rc = -1;
+            free(s2);
+            free(d2);
+            free(names[k]);
         }
-        free(s2);
-        free(d2);
+        free(names);
     }
-    closedir(d);
     if (!existed) {
         if (o->preserve) {
             if (copy_metadata(dst, -1, sst, o) != 0) rc = -1;

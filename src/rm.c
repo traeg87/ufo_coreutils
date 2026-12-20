@@ -57,15 +57,27 @@ static int remove_entry(const char *path)
             cu_error(0, errno, "cannot open directory '%s'", path);
             return -1;
         }
-        while ((de = readdir(d)) != NULL) {
-            char *child;
-            if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
-                continue;
-            child = join_path(path, de->d_name);
-            if (remove_entry(child) != 0) rc = -1;
-            free(child);
+        {
+            char **names = NULL;
+            size_t nnames = 0, capnames = 0, k;
+            while ((de = readdir(d)) != NULL) {
+                if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+                    continue;
+                if (nnames == capnames) {
+                    capnames = capnames ? capnames * 2 : 16;
+                    names = cu_xrealloc(names, capnames * sizeof *names);
+                }
+                names[nnames++] = cu_xstrdup(de->d_name);
+            }
+            closedir(d);
+            for (k = 0; k < nnames; k++) {
+                char *child = join_path(path, names[k]);
+                if (remove_entry(child) != 0) rc = -1;
+                free(child);
+                free(names[k]);
+            }
+            free(names);
         }
-        closedir(d);
         if (rc != 0) return rc;
         if (interactive_flag && !prompt_yes("remove directory", path)) return 0;
         if (rmdir(path) != 0) {
