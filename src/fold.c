@@ -137,7 +137,7 @@ int main(int argc, char **argv)
             if (fp != stdin) fclose(fp);
         }
     }
-    if (fflush(stdout) != 0) {
+    if ((fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         status = 1;
     }

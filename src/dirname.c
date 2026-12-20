@@ -27,7 +27,7 @@ int main(int argc, char **argv)
     if (leading == len) {
         /* All slashes: "//" stays "//", otherwise "/". */
         puts(leading == 2 ? "//" : "/");
-        return fflush(stdout) == 0 ? 0 : 1;
+        return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
     }
     /* Remove trailing slashes. */
     n = len;
@@ -37,13 +37,13 @@ int main(int argc, char **argv)
     while (i > 0 && s[i - 1] != '/') i--;
     if (i == 0) {
         puts(".");
-        return fflush(stdout) == 0 ? 0 : 1;
+        return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
     }
     olen = i;
     while (olen > 0 && s[olen - 1] == '/') olen--;
     if (olen == 0) {
         puts(leading == 2 ? "//" : "/");
-        return fflush(stdout) == 0 ? 0 : 1;
+        return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
     }
     /* Preserve exactly two leading slashes. */
     out = cu_xstrndup(s, olen);
@@ -53,5 +53,5 @@ int main(int argc, char **argv)
     }
     puts(out);
     free(out);
-    return fflush(stdout) == 0 ? 0 : 1;
+    return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
 }

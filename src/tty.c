@@ -31,7 +31,7 @@ int main(int argc, char **argv)
     }
     if (!silent) {
         puts(name);
-        if (fflush(stdout) != 0) {
+        if ((fflush(stdout) != 0 || ferror(stdout))) {
             cu_error(0, errno, "write error");
             return 1;
         }

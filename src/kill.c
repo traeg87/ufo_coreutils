@@ -42,7 +42,7 @@ int main(int argc, char **argv)
     if (strcmp(argv[i], "-l") == 0) {
         if (argc - i == 1) {
             list_signals();
-            return fflush(stdout) == 0 ? 0 : 1;
+            return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
         }
         if (argc - i == 2) {
             long long v;
@@ -58,7 +58,7 @@ int main(int argc, char **argv)
                     return 1;
                 }
                 printf("%s\n", name);
-                return fflush(stdout) == 0 ? 0 : 1;
+                return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
             }
         }
         cu_error(2, 0, "usage: kill -l [exit_status]");

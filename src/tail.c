@@ -152,7 +152,7 @@ static int reverse_output(int fd)
         free(lines[i - 1]);
     }
     free(lines);
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); return 1; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); return 1; }
     return 0;
 }
 

@@ -306,7 +306,7 @@ int main(int argc, char **argv)
         }
         free(cols);
         free(files);
-        if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+        if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
         return status;
     }
 
@@ -387,6 +387,6 @@ int main(int argc, char **argv)
     for (i = 0; i < (int)stream.n; i++) free(stream.lines[i]);
     free(stream.lines);
     free(files);
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
     return status;
 }

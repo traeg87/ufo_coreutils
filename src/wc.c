@@ -216,7 +216,7 @@ int main(int argc, char **argv)
     }
     for (i = 0; i < (nfiles > 0 ? nfiles : 1); i++) free(res[i].name);
     free(res);
-    if (fflush(stdout) != 0) {
+    if ((fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         status = 1;
     }

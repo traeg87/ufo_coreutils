@@ -91,7 +91,7 @@ int main(int argc, char **argv)
     if (f2 != stdin) fclose(f2);
     free(linebuf);
     (void)ll; (void)linecap;
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 2; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 2; }
     if (status) return status;
     return differs ? 1 : 0;
 }

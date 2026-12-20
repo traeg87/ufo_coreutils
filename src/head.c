@@ -206,7 +206,7 @@ int main(int argc, char **argv)
             status = 1;
         }
     }
-    if (fflush(stdout) != 0) {
+    if ((fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         status = 1;
     }

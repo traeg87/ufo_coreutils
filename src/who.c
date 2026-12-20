@@ -232,7 +232,7 @@ int main(int argc, char **argv)
         }
         printf("\n# users=%d\n", count);
         endutxent();
-        if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); return 1; }
+        if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); return 1; }
         return status;
     }
     if (opt_H) print_header();
@@ -266,6 +266,6 @@ int main(int argc, char **argv)
         }
     }
     endutxent();
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); return 1; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); return 1; }
     return status;
 }

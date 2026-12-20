@@ -103,7 +103,7 @@ int main(int argc, char **argv)
     if (!a.ok || !b.ok) status = 1;
     if (a.fp != stdin) fclose(a.fp);
     if (b.fp != stdin) fclose(b.fp);
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
     free(a.line);
     free(b.line);
     return status;

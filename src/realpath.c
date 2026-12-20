@@ -179,7 +179,7 @@ int main(int argc, char **argv)
         cu_error(0, errno, "%s", argv[optind]);
         return 1;
     }
-    if (puts(res) == EOF || fflush(stdout) != 0) {
+    if (puts(res) == EOF || (fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         free(res);
         return 1;

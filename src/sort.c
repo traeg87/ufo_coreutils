@@ -385,7 +385,7 @@ static int merge_streams(int nfiles, char **files, const char *opath)
     }
     free(src);
     if (is_stdout) {
-        if (fflush(stdout) != 0 && rc == 0) { cu_error(0, errno, "write error"); rc = 2; }
+        if ((fflush(stdout) != 0 || ferror(stdout)) && rc == 0) { cu_error(0, errno, "write error"); rc = 2; }
     } else if (out && fclose(out) != 0 && rc == 0) {
         cu_error(0, errno, "%s", opath);
         rc = 2;
@@ -498,7 +498,7 @@ int main(int argc, char **argv)
             fputc('\n', out);
         }
         if (is_stdout) {
-            if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 2; }
+            if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 2; }
         } else if (fclose(out) != 0) {
             cu_error(0, errno, "%s", out_path);
             status = 2;

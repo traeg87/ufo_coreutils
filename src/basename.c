@@ -25,7 +25,7 @@ int main(int argc, char **argv)
     while (end > 0 && s[end - 1] == '/') end--;
     if (end == 0) {
         puts("/");
-        return fflush(stdout) == 0 ? 0 : 1;
+        return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
     }
     start = end;
     while (start > 0 && s[start - 1] != '/') start--;
@@ -40,7 +40,7 @@ int main(int argc, char **argv)
             if (rlen == 0) rlen = end - start;
         }
         if (fwrite(s + start, 1, rlen, stdout) != rlen || putchar('\n') == EOF ||
-            fflush(stdout) != 0) {
+            (fflush(stdout) != 0 || ferror(stdout))) {
             cu_error(0, errno, "write error");
             return 1;
         }

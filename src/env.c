@@ -46,7 +46,7 @@ int main(int argc, char **argv)
         for (p = environ; p && *p; p++) {
             puts(*p);
         }
-        if (fflush(stdout) != 0) {
+        if ((fflush(stdout) != 0 || ferror(stdout))) {
             cu_error(0, errno, "write error");
             return 125;
         }

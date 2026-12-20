@@ -33,7 +33,7 @@ static int in_group_list(char *const *members, const char *name)
 
 static int finish(void)
 {
-    if (fflush(stdout) != 0) {
+    if ((fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         return 1;
     }

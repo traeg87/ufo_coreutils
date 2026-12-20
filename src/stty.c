@@ -436,6 +436,6 @@ int main(int argc, char **argv)
     if (show_all) print_all(&t);
     else if (show_g) print_g(&t);
     else if (!had_ops) printf("speed %d baud;\n", get_baud(&t));
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); return 1; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); return 1; }
     return 0;
 }

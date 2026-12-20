@@ -28,7 +28,7 @@ static int logical_pwd(void)
     }
     if (stat(pwd, &a) != 0 || stat(".", &b) != 0) return 0;
     if (a.st_dev != b.st_dev || a.st_ino != b.st_ino) return 0;
-    if (puts(pwd) == EOF || fflush(stdout) != 0) return -1;
+    if (puts(pwd) == EOF || (fflush(stdout) != 0 || ferror(stdout))) return -1;
     return 1;
 }
 
@@ -74,7 +74,7 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    if (puts(buf) == EOF || fflush(stdout) != 0) {
+    if (puts(buf) == EOF || (fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         return 1;
     }

@@ -35,9 +35,10 @@ Utilities, but it is **not certified** and the full requirement audit described 
     for 34 output-producing utilities;
   - permissions: unreadable files, unreadable and read-only directories (skipped
     when the test runs as root, because root bypasses mode bits);
-  - signals and pipes: `kill -0/-s TERM`, `kill -l`; `cat` terminates from SIGPIPE
-    when `head` closes the pipe; `timeout` propagates the child's signal (checked
-    with Python `returncode == -15`) and uses POSIX exit status 124 on timeout;
+  - signals and pipes: `kill -0/-s TERM`, `kill -l`; `cat` exits nonzero when `head`
+    closes the pipe (SIGPIPE death, or a write error when SIGPIPE is inherited as
+    ignored); `timeout` propagates the child's signal (checked with Python
+    `returncode == -15`) and uses POSIX exit status 124 on timeout;
   - binary data: NUL bytes through `wc`, `od`, `cp`, `dd`, `split`, `head`, `tail`;
   - locales and time zones: `C` and a UTF-8 locale when available (`wc -m`, UTF-8
     filenames), invalid-byte filenames, `TZ=UTC0`/`EST5` offsets, `date -u`;
@@ -46,9 +47,11 @@ Utilities, but it is **not certified** and the full requirement audit described 
   - larger files: 2 MiB buffered reads and writes in the suite, plus a separate
     3 GiB sparse-file check with `wc -c`, `head -c`, `tail -c`.
 - The same suite passes under AddressSanitizer/UBSan with
-  `ASAN_OPTIONS=detect_leaks=1` on Fedora Linux. Two sanitizer findings were fixed
-  during this verification: a UBSan `qsort(NULL, 0, ...)` call in `ls`, and an
-  unchecked write error in `id`.
+  `ASAN_OPTIONS=detect_leaks=1` on Fedora Linux and on Alpine/musl in CI. Two
+  sanitizer findings were fixed during this verification: a UBSan
+  `qsort(NULL, 0, ...)` call in `ls`, and unchecked write errors. All stdout checks
+  now test both `fflush()` and `ferror()`, because musl reports write failures via
+  the error flag.
 - Ad-hoc host-tool comparisons (GNU) during development covered `cksum`,
   `od` (default, `-c`, `-a`, `-tu1 -td1 -to1 -tx2 -tx4 -td4`, `-v`, `-w8`, `-j`,
   XSI `+offset`), `ls -1/-a/-l`, `du -s`, `csplit` (line numbers, `/re/` offsets,

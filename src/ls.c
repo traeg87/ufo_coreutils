@@ -565,6 +565,6 @@ int main(int argc, char **argv)
         }
         free(dirs);
     }
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
     return status;
 }

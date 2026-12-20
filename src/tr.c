@@ -262,7 +262,7 @@ int main(int argc, char **argv)
         cu_error(0, errno, "read error");
         status = 1;
     }
-    if (fflush(stdout) != 0) {
+    if ((fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         status = 1;
     }

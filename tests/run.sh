@@ -454,8 +454,8 @@ awk 'BEGIN { for (i = 0; i < 50000; i++) print "line" }' > bigpipe
 ( "$BIN/cat" bigpipe 2>/dev/null; echo $? > pipestat ) | "$BIN/head" -n 1 > /dev/null
 pipest=$("$BIN/cat" pipestat)
 case "$pipest" in
-    ''|*[!0-9]*) bad "SIGPIPE status not numeric" ;;
-    *) if [ "$pipest" -gt 128 ]; then ok; else bad "SIGPIPE cat status ($pipest)"; fi ;;
+    ''|*[!0-9]*) bad "closed pipe status not numeric" ;;
+    *) if [ "$pipest" -ne 0 ]; then ok; else bad "closed pipe cat status ($pipest)"; fi ;;
 esac
 
 # NUL bytes in binary data
@@ -488,13 +488,14 @@ if [ -n "$utf_locale" ]; then
     eq "ls UTF-8 filename bytes" "3" "$(LC_ALL=$utf_locale "$BIN/wc" -c < utfout | tr -d ' ')"
 fi
 badname=$(printf 'bad\377')
-printf x > "$badname"
-"$BIN/test" -e "$badname"; eq "test invalid-byte filename" 0 $?
-"$BIN/ls" -d "$badname" > /dev/null; eq "ls invalid-byte filename" 0 $?
-if [ -n "$utf_locale" ]; then
-    LC_ALL=$utf_locale "$BIN/ls" -d "$badname" > /dev/null; eq "ls invalid-byte filename in UTF-8" 0 $?
+if printf x > "$badname" 2>/dev/null; then
+    "$BIN/test" -e "$badname"; eq "test invalid-byte filename" 0 $?
+    "$BIN/ls" -d "$badname" > /dev/null; eq "ls invalid-byte filename" 0 $?
+    if [ -n "$utf_locale" ]; then
+        LC_ALL=$utf_locale "$BIN/ls" -d "$badname" > /dev/null; eq "ls invalid-byte filename in UTF-8" 0 $?
+    fi
+    rm -f "$badname"
 fi
-rm -f "$badname"
 
 # timezone conversion
 TZ=UTC0 "$BIN/date" +%z > tzout; eq "date TZ UTC offset" "+0000" "$(cat tzout)"
@@ -565,7 +566,9 @@ eq "expr index" "3" "$("$BIN/expr" index abcdef cd)"
 case "$("$BIN/id")" in uid=*gid=*groups=*) ok ;; *) bad "id default format" ;; esac
 uname_s=$("$BIN/uname" -s)
 eq "uname default" "$uname_s" "$("$BIN/uname")"
-eq "uname -a starts with -s" 1 "$(case "$("$BIN/uname" -a)" in "$uname_s "*) echo 1;; *) echo 0;; esac)"
+uname_a=$("$BIN/uname" -a)
+case "$uname_a" in "$uname_s "*) uname_prefix=1;; *) uname_prefix=0;; esac
+eq "uname -a starts with -s" 1 "$uname_prefix"
 eq "uname -m and -r nonempty" 0 "$(test -n "$("$BIN/uname" -m)" -a -n "$("$BIN/uname" -r)"; echo $?)"
 eq "env -i empty environment" "" "$("$BIN/env" -i)"
 "$BIN/touch" -c zz_no_touch; eq "touch -c status" 0 $?

@@ -27,5 +27,5 @@ int main(int argc, char **argv)
         return 1;
     }
     puts(name);
-    return fflush(stdout) == 0 ? 0 : 1;
+    return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
 }

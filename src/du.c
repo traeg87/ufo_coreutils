@@ -142,6 +142,6 @@ int main(int argc, char **argv)
             du_path(argv[i], 1, 0, &ok);
         }
     }
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
     return status;
 }

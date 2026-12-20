@@ -170,7 +170,7 @@ int main(int argc, char **argv)
         free(ins);
         free(open_ok);
     }
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
     for (i = 0; i < (int)delims.n; i++) free(delims.v[i]);
     free(delims.v);
     return status;

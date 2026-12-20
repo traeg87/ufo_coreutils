@@ -379,7 +379,7 @@ int main(int argc, char **argv)
         free(res);
         return 2;
     }
-    if (printf("%s\n", res) < 0 || fflush(stdout) != 0) {
+    if (printf("%s\n", res) < 0 || (fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         free(res);
         return 2;

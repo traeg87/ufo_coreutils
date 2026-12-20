@@ -127,7 +127,7 @@ int main(int argc, char **argv)
     }
     for (k = 0; k < ntok; k++) free(tokens[k]);
     free(tokens);
-    if (fflush(stdout) != 0) {
+    if ((fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         status = 1;
     }

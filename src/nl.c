@@ -192,7 +192,7 @@ int main(int argc, char **argv)
     (void)blank_counted;
     if (ferror(fp)) { cu_error(0, errno, "%s: read error", file ? file : "standard input"); status = 1; }
     if (fp != stdin) fclose(fp);
-    if (fflush(stdout) != 0) { cu_error(0, errno, "write error"); status = 1; }
+    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
     free(line);
     free(hmark); free(bmark); free(fmark);
     return status;

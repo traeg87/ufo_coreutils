@@ -80,7 +80,7 @@ static int print_format(const char *fmt, const struct tm *tm)
             fputs(buf, stdout);
             putchar('\n');
             free(buf);
-            return fflush(stdout) == 0 ? 0 : -1;
+            return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : -1;
         }
         free(buf);
         if (cap > (size_t)1 << 20) return -1;
