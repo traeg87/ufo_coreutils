@@ -74,9 +74,9 @@ POSIX leaves open. Where a choice affects observable output, it is listed here.
   and FreeBSD for `ut_exit`, FreeBSD for `ut_host`), those fields are omitted.
 - **`uniq`.** Only the POSIX.1-2024 options are implemented (`-c -d -u -f -s`).
   `-i` and `-D` are GNU extensions and are not part of this toolset.
-- **XSI-only forms.** Implementations support the POSIX base options. Optional XSI
-  forms not implemented are recorded in the relevant conformance checklist
-  (currently `od` legacy offset operands).
+- **XSI-only forms.** The XSI forms documented in the utility checklists are
+  supported, including `od` legacy flags and offset operand, and `echo` backslash
+  escapes. They remain optional features that a future POSIX issue may remove.
 - **Portability probes.** `configure` chooses `_POSIX_C_SOURCE=202405L` when
   headers accept it, otherwise `200809L`; `_XOPEN_SOURCE=800` then `700` for
   `realpath`/`sync` visibility; and enables `_FILE_OFFSET_BITS=64` when supported.
