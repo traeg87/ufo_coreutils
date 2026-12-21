@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -108,9 +109,11 @@ static int follow_regular(int fd, off_t cur)
             cur = 0;
         }
         if (st.st_size > cur) {
+            off_t after;
             if (lseek(fd, cur, SEEK_SET) < 0) break;
             if (copy_fd(fd) != 0) return -1;
-            cur = st.st_size;
+            after = lseek(fd, 0, SEEK_CUR);
+            cur = after >= 0 ? after : st.st_size;
         }
         if (st.st_size < cur) cur = 0;
     }
@@ -141,16 +144,14 @@ static int reverse_output(int fd)
     free(line);
     fclose(fp);
     if (plus_mode) {
-        if (amount <= 1) start = 0;
-        else start = (size_t)amount - 1;
+        unsigned long long ua = amount > 0 ? (unsigned long long)amount - 1 : 0;
+        start = ua > (unsigned long long)n ? n : (size_t)ua;
     } else {
-        start = ((size_t)amount < n) ? n - (size_t)amount : 0;
+        unsigned long long ua = amount > 0 ? (unsigned long long)amount : 0;
+        start = ua >= (unsigned long long)n ? 0 : n - (size_t)ua;
     }
-    if (start > n) start = n;
-    for (i = n; i > start; i--) {
-        fputs(lines[i - 1], stdout);
-        free(lines[i - 1]);
-    }
+    for (i = n; i > start; i--) fputs(lines[i - 1], stdout);
+    for (i = 0; i < n; i++) free(lines[i]);
     free(lines);
     if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); return 1; }
     return 0;
@@ -160,14 +161,24 @@ static int reverse_output(int fd)
 struct ring {
     char **v;
     size_t *lens;
-    size_t n, total;
+    size_t cap, limit, total;
 };
 
 static int ring_store(struct ring *r, const char *data, size_t len)
 {
     size_t slot;
-    if (r->n == 0) return 0;
-    slot = r->total % r->n;
+    if (r->limit == 0) return 0;
+    if (r->cap < r->limit && r->total == r->cap) {
+        size_t ncap = r->cap ? r->cap * 2 : 16;
+        if (ncap > r->limit || ncap < r->cap) ncap = r->limit;
+        r->v = cu_xrealloc(r->v, ncap * sizeof *r->v);
+        r->lens = cu_xrealloc(r->lens, ncap * sizeof *r->lens);
+        memset(r->v + r->cap, 0, (ncap - r->cap) * sizeof *r->v);
+        memset(r->lens + r->cap, 0, (ncap - r->cap) * sizeof *r->lens);
+        r->cap = ncap;
+    }
+    if (r->cap == 0) return 0;
+    slot = r->total % r->cap;
     free(r->v[slot]);
     r->v[slot] = cu_xmalloc(len + 1);
     memcpy(r->v[slot], data, len);
@@ -179,14 +190,14 @@ static int ring_store(struct ring *r, const char *data, size_t len)
 
 static void ring_flush(struct ring *r)
 {
-    size_t count = r->total < r->n ? r->total : r->n;
-    size_t start = (r->total >= r->n && r->n > 0) ? (r->total % r->n) : 0;
+    size_t count = r->total < r->cap ? r->total : r->cap;
+    size_t start = (r->total >= r->cap && r->cap > 0) ? (r->total % r->cap) : 0;
     size_t k;
     for (k = 0; k < count; k++) {
-        size_t slot = (start + k) % r->n;
+        size_t slot = (start + k) % r->cap;
         emit(r->v[slot], r->lens[slot]);
     }
-    for (k = 0; k < r->n; k++) { free(r->v[k]); r->v[k] = NULL; r->lens[k] = 0; }
+    for (k = 0; k < r->cap; k++) { free(r->v[k]); r->v[k] = NULL; r->lens[k] = 0; }
     r->total = 0;
 }
 
@@ -202,9 +213,8 @@ static int stream_lines(int fd)
 
     memset(&ring, 0, sizeof ring);
     if (!plus_mode && !reverse_flag && amount > 0) {
-        ring.n = (size_t)amount;
-        ring.v = cu_xcalloc(ring.n, sizeof *ring.v);
-        ring.lens = cu_xcalloc(ring.n, sizeof *ring.lens);
+        unsigned long long ua = (unsigned long long)amount;
+        ring.limit = ua > (unsigned long long)SIZE_MAX ? SIZE_MAX : (size_t)ua;
     }
     for (;;) {
         ssize_t n = read(fd, buf, sizeof buf);
@@ -254,7 +264,7 @@ static int stream_lines(int fd)
     free(lb);
     if (ring.v) {
         size_t k;
-        for (k = 0; k < ring.n; k++) free(ring.v[k]);
+        for (k = 0; k < ring.cap; k++) free(ring.v[k]);
         free(ring.v);
         free(ring.lens);
     }
@@ -265,7 +275,11 @@ static int stream_bytes(int fd)
 {
     char buf[65536];
     unsigned long long skip_left = plus_mode ? (amount > 0 ? (unsigned long long)(amount - 1) : 0) : 0;
-    size_t keep = (!plus_mode && amount > 0) ? (size_t)amount : 0;
+    size_t keep = 0;
+    if (!plus_mode && amount > 0) {
+        unsigned long long ua = (unsigned long long)amount;
+        keep = ua > (unsigned long long)SIZE_MAX ? SIZE_MAX : (size_t)ua;
+    }
     char *q = NULL;
     size_t qlen = 0, qcap = 0;
     int initial = 1;

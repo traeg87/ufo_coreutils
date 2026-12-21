@@ -18,12 +18,16 @@ struct opts {
 static mode_t umask_val;
 static int status;
 
-static const char *base_name(const char *path)
+struct devino { dev_t dev; ino_t ino; };
+static struct devino *anc;
+static size_t nanc, capanc;
+
+static char *base_name(const char *path)
 {
     const char *end = path + strlen(path);
     const char *start;
     while (end > path && end[-1] == '/') end--;
-    if (end == path) return "/";
+    if (end == path) return cu_xstrdup("/");
     start = end;
     while (start > path && start[-1] != '/') start--;
     return cu_xstrndup(start, (size_t)(end - start));
@@ -88,13 +92,11 @@ static int prepare_dest(const char *dst, const struct opts *o, int *dest_existed
     if (o->interactive) {
         if (!prompt_yes("overwrite", dst)) return 1;
     }
-    if (o->force || o->interactive) {
-        if (unlink(dst) != 0) {
-            cu_error(0, errno, "cannot remove '%s'", dst);
-            return -1;
-        }
-        *dest_existed = 0;
+    if (unlink(dst) != 0) {
+        cu_error(0, errno, "cannot remove '%s'", dst);
+        return -1;
     }
+    *dest_existed = 0;
     return 0;
 }
 
@@ -102,8 +104,8 @@ static int copy_metadata(const char *dst, int fd, const struct stat *sst, const 
 {
     if (!o->preserve) return 0;
     if (fd >= 0) {
-        if (fchmod(fd, sst->st_mode & 07777) != 0) { /* best effort */ }
         if (fchown(fd, sst->st_uid, sst->st_gid) != 0) { /* best effort */ }
+        if (fchmod(fd, sst->st_mode & 07777) != 0) { /* best effort */ }
         {
             struct timespec ts[2];
             ts[0] = CU_ST_ATIM(sst);
@@ -111,11 +113,11 @@ static int copy_metadata(const char *dst, int fd, const struct stat *sst, const 
             if (futimens(fd, ts) != 0) { /* best effort */ }
         }
     } else {
+        if (chown(dst, sst->st_uid, sst->st_gid) != 0) { /* best effort */ }
         if (chmod(dst, sst->st_mode & 07777) != 0) {
             cu_error(0, errno, "preserving permissions for '%s'", dst);
             return -1;
         }
-        if (chown(dst, sst->st_uid, sst->st_gid) != 0) { /* best effort */ }
         {
             struct timespec ts[2];
             ts[0] = CU_ST_ATIM(sst);
@@ -131,6 +133,41 @@ static int copy_metadata(const char *dst, int fd, const struct stat *sst, const 
 
 static int copy_entry(const char *src, const char *dst, const struct opts *o, int cmdline, int *dest_existed_ret);
 
+/* Return 1 when path is dir or is inside dir (an existing ancestor matches). */
+static int path_inside_dir(const char *path, const struct stat *dir)
+{
+    char *p = cu_xstrdup(path);
+    int found = 0;
+    for (;;) {
+        struct stat st;
+        size_t n;
+        char *slash;
+        if (stat(p, &st) == 0 && st.st_dev == dir->st_dev && st.st_ino == dir->st_ino) {
+            found = 1;
+            break;
+        }
+        n = strlen(p);
+        while (n > 1 && p[n - 1] == '/') p[--n] = '\0';
+        slash = strrchr(p, '/');
+        if (!slash) {
+            if (strcmp(p, ".") != 0) {
+                free(p);
+                p = cu_xstrdup(".");
+                continue;
+            }
+            break;
+        }
+        if (slash == p) {
+            if (p[1] == '\0') break;
+            p[1] = '\0';
+        } else {
+            *slash = '\0';
+        }
+    }
+    free(p);
+    return found;
+}
+
 static int copy_dir(const char *src, const char *dst, const struct stat *sst,
                     const struct opts *o, int *dest_existed)
 {
@@ -139,7 +176,18 @@ static int copy_dir(const char *src, const char *dst, const struct stat *sst,
     int rc = 0;
     int existed = 0;
     struct stat dstst;
+    size_t ai;
 
+    for (ai = 0; ai < nanc; ai++) {
+        if (anc[ai].dev == sst->st_dev && anc[ai].ino == sst->st_ino) {
+            cu_error(0, ELOOP, "cannot copy cyclic symbolic link '%s'", src);
+            return -1;
+        }
+    }
+    if (path_inside_dir(dst, sst)) {
+        cu_error(0, 0, "cannot copy directory '%s' into itself, '%s'", src, dst);
+        return -1;
+    }
     if (lstat(dst, &dstst) == 0) {
         if (S_ISDIR(dstst.st_mode)) {
             if (dstst.st_dev == sst->st_dev && dstst.st_ino == sst->st_ino) {
@@ -162,14 +210,23 @@ static int copy_dir(const char *src, const char *dst, const struct stat *sst,
             return -1;
         }
     }
+    if (nanc == capanc) {
+        capanc = capanc ? capanc * 2 : 16;
+        anc = cu_xrealloc(anc, capanc * sizeof *anc);
+    }
+    anc[nanc].dev = sst->st_dev;
+    anc[nanc].ino = sst->st_ino;
+    nanc++;
     d = opendir(src);
     if (!d) {
         cu_error(0, errno, "cannot open directory '%s'", src);
+        nanc--;
         return -1;
     }
     {
         char **names = NULL;
         size_t nnames = 0, capnames = 0, k;
+        errno = 0;
         while ((de = readdir(d)) != NULL) {
             if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
                 continue;
@@ -178,6 +235,10 @@ static int copy_dir(const char *src, const char *dst, const struct stat *sst,
                 names = cu_xrealloc(names, capnames * sizeof *names);
             }
             names[nnames++] = cu_xstrdup(de->d_name);
+        }
+        if (errno != 0) {
+            cu_error(0, errno, "reading directory '%s'", src);
+            rc = -1;
         }
         closedir(d);
         for (k = 0; k < nnames; k++) {
@@ -191,6 +252,7 @@ static int copy_dir(const char *src, const char *dst, const struct stat *sst,
         }
         free(names);
     }
+    nanc--;
     if (!existed) {
         if (o->preserve) {
             if (copy_metadata(dst, -1, sst, o) != 0) rc = -1;
@@ -332,6 +394,13 @@ static int copy_entry(const char *src, const char *dst, const struct opts *o, in
         struct stat dstst;
 
         if (lstat(dst, &dstst) == 0) {
+            if (S_ISLNK(dstst.st_mode) && !o->force) {
+                struct stat tst;
+                if (stat(dst, &tst) != 0) {
+                    cu_error(0, ENOENT, "not writing through dangling symlink '%s'", dst);
+                    return -1;
+                }
+            }
             if (o->interactive && !prompt_yes("overwrite", dst)) {
                 *dest_existed_ret = 1;
                 return 0;
@@ -429,14 +498,15 @@ int main(int argc, char **argv)
         char *dst;
         int dummy = 0;
         if (target_is_dir) {
-            const char *bn = base_name(argv[i]);
+            char *bn = base_name(argv[i]);
             dst = join_path(target, bn);
-            free((void *)bn);
+            free(bn);
         } else {
             dst = cu_xstrdup(target);
         }
         if (copy_entry(argv[i], dst, &o, 1, &dummy) != 0) status = 1;
         free(dst);
     }
+    free(anc);
     return status;
 }

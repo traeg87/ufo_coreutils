@@ -85,6 +85,7 @@ static unsigned long long du_path(const char *path, int top, dev_t rootdev, int 
         } else {
             char **names = NULL;
             size_t nnames = 0, capnames = 0, k;
+            errno = 0;
             while ((de = readdir(d)) != NULL) {
                 if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
                     continue;
@@ -93,6 +94,10 @@ static unsigned long long du_path(const char *path, int top, dev_t rootdev, int 
                     names = cu_xrealloc(names, capnames * sizeof *names);
                 }
                 names[nnames++] = cu_xstrdup(de->d_name);
+            }
+            if (errno != 0) {
+                cu_error(0, errno, "%s", path);
+                status = 1;
             }
             closedir(d);
             for (k = 0; k < nnames; k++) {

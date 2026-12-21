@@ -54,18 +54,34 @@ static void walk(const char *path, int top)
     }
     if (S_ISDIR(st.st_mode) && recursive_flag) {
         DIR *d = opendir(path);
-        struct dirent *de;
-        if (d) {
+        char **kids = NULL;
+        size_t nk = 0, kcap = 0, k;
+        if (!d) {
+            cu_error(0, errno, "cannot open directory '%s'", path);
+            status = 1;
+        } else {
+            struct dirent *de;
+            errno = 0;
             while ((de = readdir(d)) != NULL) {
-                char *child;
                 if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
                     continue;
-                child = join_path(path, de->d_name);
-                walk(child, 0);
-                free(child);
+                if (nk == kcap) {
+                    kcap = kcap ? kcap * 2 : 16;
+                    kids = cu_xrealloc(kids, kcap * sizeof *kids);
+                }
+                kids[nk++] = join_path(path, de->d_name);
+            }
+            if (errno != 0) {
+                cu_error(0, errno, "reading directory '%s'", path);
+                status = 1;
             }
             closedir(d);
         }
+        for (k = 0; k < nk; k++) {
+            walk(kids[k], 0);
+            free(kids[k]);
+        }
+        free(kids);
     }
     if (apply_one(path) != 0) status = 1;
 }

@@ -21,7 +21,17 @@
 static int opt_a, opt_A, opt_l, opt_d, opt_R, opt_r, opt_t, opt_S;
 static int opt_s, opt_i, opt_F, opt_p, opt_n, opt_g, opt_o, opt_q;
 static int opt_f, opt_k, opt_H, opt_L;
-static int format_mode; /* 0 default, '1', 'C', 'x', 'm' */
+static int format_mode;
+struct devino { dev_t dev; ino_t ino; };
+static struct devino *anc;
+static size_t nanc, capanc;
+static int in_anc(dev_t dev, ino_t ino)
+{
+    size_t k;
+    for (k = 0; k < nanc; k++)
+        if (anc[k].dev == dev && anc[k].ino == ino) return 1;
+    return 0;
+} /* 0 default, '1', 'C', 'x', 'm' */
 static int time_field;  /* 0 mtime, 1 atime, 2 ctime */
 static int status;
 
@@ -390,11 +400,27 @@ static void list_dir(const char *path, int print_header, int *first_block)
     size_t k;
     char **subdirs = NULL;
     size_t nsub = 0, subcap = 0;
+    struct stat dst;
 
+    if (stat(path, &dst) == 0) {
+        if (in_anc(dst.st_dev, dst.st_ino)) {
+            cu_error(0, ELOOP, "cannot open directory '%s': cyclic symbolic link", path);
+            status = 1;
+            return;
+        }
+        if (nanc == capanc) {
+            capanc = capanc ? capanc * 2 : 16;
+            anc = cu_xrealloc(anc, capanc * sizeof *anc);
+        }
+        anc[nanc].dev = dst.st_dev;
+        anc[nanc].ino = dst.st_ino;
+        nanc++;
+    }
     d = opendir(path);
     if (!d) {
         cu_error(0, errno, "cannot open directory '%s'", path);
         status = 1;
+        if (nanc > 0) nanc--;
         return;
     }
     if (print_header) {
@@ -402,8 +428,10 @@ static void list_dir(const char *path, int print_header, int *first_block)
         printf("%s:\n", path);
         *first_block = 0;
     }
+    errno = 0;
     while ((de = readdir(d)) != NULL) {
         struct entry e;
+        int saved_errno;
         if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) {
             if (!opt_a) continue;
         } else if (de->d_name[0] == '.' && !opt_a && !opt_A) {
@@ -417,11 +445,17 @@ static void list_dir(const char *path, int print_header, int *first_block)
             cu_error(0, errno, "%s", e.path);
             status = 1;
         }
+        saved_errno = errno;
         if (n == cap) {
             cap = cap ? cap * 2 : 64;
             ents = cu_xrealloc(ents, cap * sizeof *ents);
         }
         ents[n++] = e;
+        errno = saved_errno;
+    }
+    if (errno != 0) {
+        cu_error(0, errno, "reading directory '%s'", path);
+        status = 1;
     }
     closedir(d);
     if (!opt_f && n > 0) qsort(ents, n, sizeof *ents, entry_cmp);
@@ -447,6 +481,7 @@ static void list_dir(const char *path, int print_header, int *first_block)
         free(subdirs[k]);
     }
     free(subdirs);
+    if (nanc > 0) nanc--;
 }
 
 int main(int argc, char **argv)
@@ -565,6 +600,7 @@ int main(int argc, char **argv)
         }
         free(dirs);
     }
+    free(anc);
     if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
     return status;
 }

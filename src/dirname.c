@@ -20,8 +20,8 @@ int main(int argc, char **argv)
     s = argv[idx];
     len = strlen(s);
     if (len == 0) {
-        cu_error(2, 0, "empty string");
-        return 2;
+        puts(".");
+        return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
     }
     while (leading < len && s[leading] == '/') leading++;
     if (leading == len) {

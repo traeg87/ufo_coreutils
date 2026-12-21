@@ -1,6 +1,7 @@
 #include "cu.h"
 
 #include <errno.h>
+#include <float.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,9 +29,17 @@ static void out_mem(const char *s, size_t n)
     if (fwrite(s, 1, n, stdout) != n) write_error = 1;
 }
 
-static void out_ch(char c)
+/* Write a run of one byte without allocating the whole run. */
+static void out_fill(char c, long long n)
 {
-    out_mem(&c, 1);
+    char chunk[65536];
+    if (n <= 0) return;
+    memset(chunk, c, sizeof chunk);
+    while (n > 0 && !write_error) {
+        size_t k = n < (long long)sizeof chunk ? (size_t)n : sizeof chunk;
+        out_mem(chunk, k);
+        n -= (long long)k;
+    }
 }
 
 /*
@@ -91,7 +100,7 @@ static int parse_ll_arg(const char *s, long long *v)
     if (s[0] == '\'' || s[0] == '"') { *v = s[1] ? (long long)(unsigned char)s[1] : 0; return 0; }
     errno = 0;
     x = strtoll(s, &end, 0);
-    if (end == s || *end != '\0') return -1;
+    if (errno == ERANGE || end == s || *end != '\0') return -1;
     *v = x;
     return 0;
 }
@@ -104,7 +113,7 @@ static int parse_ull_arg(const char *s, unsigned long long *v)
     if (s[0] == '\'' || s[0] == '"') { *v = s[1] ? (unsigned long long)(unsigned char)s[1] : 0; return 0; }
     errno = 0;
     x = strtoull(s, &end, 0);
-    if (end == s || *end != '\0') return -1;
+    if (errno == ERANGE || end == s || *end != '\0') return -1;
     *v = x;
     return 0;
 }
@@ -128,56 +137,224 @@ static void bad_num(const char *s)
     status = 1;
 }
 
-static void emit_ll(const char *fmt, long long v)
+static char *fmt_alloc(const char *fmt, long double v)
 {
     int n = snprintf(NULL, 0, fmt, v);
     char *b;
-    if (n < 0) { status = 1; return; }
+    if (n < 0) { status = 1; return NULL; }
     b = cu_xmalloc((size_t)n + 1);
     snprintf(b, (size_t)n + 1, fmt, v);
-    out_mem(b, (size_t)n);
-    free(b);
+    return b;
 }
 
-static void emit_ull(const char *fmt, unsigned long long v)
+static void emit_char(char c, long long width, int left)
 {
-    int n = snprintf(NULL, 0, fmt, v);
-    char *b;
-    if (n < 0) { status = 1; return; }
-    b = cu_xmalloc((size_t)n + 1);
-    snprintf(b, (size_t)n + 1, fmt, v);
-    out_mem(b, (size_t)n);
-    free(b);
-}
-
-static void emit_ld(const char *fmt, long double v)
-{
-    int n = snprintf(NULL, 0, fmt, v);
-    char *b;
-    if (n < 0) { status = 1; return; }
-    b = cu_xmalloc((size_t)n + 1);
-    snprintf(b, (size_t)n + 1, fmt, v);
-    out_mem(b, (size_t)n);
-    free(b);
-}
-
-static void emit_s(const char *fmt, const char *s)
-{
-    size_t cap = 64;
-    char *b;
-    int n;
-    if (!fmt) return;
-    if (!s) s = "";
-    for (;;) {
-        b = cu_xmalloc(cap);
-        n = snprintf(b, cap, fmt, s);
-        if (n < 0) { status = 1; free(b); return; }
-        if ((size_t)n < cap) break;
-        free(b);
-        cap = (size_t)n + 1;
+    long long len = c ? 1 : 0;
+    long long pad = width > len ? width - len : 0;
+    if (left) {
+        if (c) out_mem(&c, 1);
+        out_fill(' ', pad);
+    } else {
+        out_fill(' ', pad);
+        if (c) out_mem(&c, 1);
     }
-    out_mem(b, (size_t)n);
-    free(b);
+}
+
+static void emit_string(const char *s, int have_prec, long long prec,
+                        long long width, int left)
+{
+    size_t len;
+    long long pad;
+    if (!s) s = "";
+    len = strlen(s);
+    if (have_prec && (unsigned long long)prec < (unsigned long long)len)
+        len = (size_t)prec;
+    pad = width > (long long)len ? width - (long long)len : 0;
+    if (left) {
+        out_mem(s, len);
+        out_fill(' ', pad);
+    } else {
+        out_fill(' ', pad);
+        out_mem(s, len);
+    }
+}
+
+/*
+ * The exact decimal expansion of a binary long double terminates. The largest
+ * possible number of fractional digits is -LDBL_MIN_EXP + LDBL_MANT_DIG
+ * (about 16445 for x86 long double). Beyond that every digit is zero, so a
+ * capped snprintf gives all nonzero digits and large precisions only need
+ * streamed zero padding.
+ */
+static long long float_prec_cap(void)
+{
+    long long cap = 20000;
+    long long need = -(long long)LDBL_MIN_EXP + (long long)LDBL_MANT_DIG + 256;
+    if (need > cap) cap = need;
+    return cap;
+}
+
+static int float_special(const char *core, size_t pfx, size_t len)
+{
+    size_t i = pfx;
+    if (i >= len) return 0;
+    if (len - i >= 3) {
+        if ((core[i] == 'i' || core[i] == 'I') &&
+            (core[i + 1] == 'n' || core[i + 1] == 'N') &&
+            (core[i + 2] == 'f' || core[i + 2] == 'F'))
+            return 1;
+        if ((core[i] == 'n' || core[i] == 'N') &&
+            (core[i + 1] == 'a' || core[i + 1] == 'A') &&
+            (core[i + 2] == 'n' || core[i + 2] == 'N'))
+            return 1;
+    }
+    return 0;
+}
+
+static void emit_float(int plus, int space, int alt, int zero,
+                       int have_prec, long long prec, char conv,
+                       long double v, long long width, int left)
+{
+    char fmt[64];
+    size_t n = 0;
+    char *core;
+    size_t len, pfx = 0, ins;
+    long long cap = float_prec_cap();
+    long long zcount = 0;
+    long long total, pad;
+    int special;
+
+    fmt[n++] = '%';
+    if (plus) fmt[n++] = '+';
+    if (space) fmt[n++] = ' ';
+    if (alt) fmt[n++] = '#';
+    if (have_prec)
+        n += (size_t)snprintf(fmt + n, sizeof fmt - n, ".%lld",
+                              prec > cap ? cap : prec);
+    fmt[n++] = 'L';
+    fmt[n++] = conv;
+    fmt[n] = '\0';
+
+    core = fmt_alloc(fmt, v);
+    if (!core) return;
+    len = strlen(core);
+    if (len > 0 && (core[0] == '-' || core[0] == '+' || core[0] == ' '))
+        pfx = 1;
+    special = float_special(core, pfx, len);
+    ins = len;
+
+    if (have_prec && prec > cap && !special) {
+        if (conv == 'g' || conv == 'G') {
+            size_t i;
+            if (alt) zcount = prec - cap;
+            for (i = len; i > pfx; i--) {
+                if (core[i - 1] == 'e' || core[i - 1] == 'E') {
+                    ins = i - 1;
+                    break;
+                }
+            }
+        } else {
+            zcount = prec - cap;
+            if (conv == 'e' || conv == 'E') {
+                size_t i;
+                for (i = len; i > pfx; i--) {
+                    if (core[i - 1] == 'e' || core[i - 1] == 'E') {
+                        ins = i - 1;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    total = (long long)len + zcount;
+    pad = width > total ? width - total : 0;
+    if (left) {
+        out_mem(core, ins);
+        out_fill('0', zcount);
+        out_mem(core + ins, len - ins);
+        out_fill(' ', pad);
+    } else if (zero && !special) {
+        out_mem(core, pfx);
+        out_fill('0', pad);
+        out_mem(core + pfx, ins - pfx);
+        out_fill('0', zcount);
+        out_mem(core + ins, len - ins);
+    } else {
+        out_fill(' ', pad);
+        out_mem(core, ins);
+        out_fill('0', zcount);
+        out_mem(core + ins, len - ins);
+    }
+    free(core);
+}
+
+static void emit_integer(char conv, int is_signed, long long sval,
+                         unsigned long long uval, int plus, int space,
+                         int alt, int zero, int have_prec, long long prec,
+                         long long width, int left)
+{
+    unsigned long long mag;
+    int base;
+    char digits[32];
+    int nd = 0, i;
+    char prefix[3];
+    int pn = 0;
+    long long pzeros = 0, len, pad;
+
+    if (is_signed) {
+        if (sval < 0) {
+            prefix[pn++] = '-';
+            mag = 0ULL - (unsigned long long)sval;
+        } else {
+            mag = (unsigned long long)sval;
+            if (plus) prefix[pn++] = '+';
+            else if (space) prefix[pn++] = ' ';
+        }
+    } else {
+        mag = uval;
+        if (alt && mag != 0) {
+            if (conv == 'x') { prefix[pn++] = '0'; prefix[pn++] = 'x'; }
+            else if (conv == 'X') { prefix[pn++] = '0'; prefix[pn++] = 'X'; }
+        }
+    }
+    base = (conv == 'o') ? 8 : (conv == 'x' || conv == 'X') ? 16 : 10;
+    if (mag == 0) {
+        if (!(have_prec && prec == 0)) digits[nd++] = '0';
+    } else {
+        while (mag != 0) {
+            unsigned d = (unsigned)(mag % (unsigned)base);
+            digits[nd++] = (char)(d < 10 ? '0' + d
+                                      : (conv == 'X' ? 'A' : 'a') + (d - 10));
+            mag /= (unsigned)base;
+        }
+        for (i = 0; i < nd / 2; i++) {
+            char tmp = digits[i];
+            digits[i] = digits[nd - 1 - i];
+            digits[nd - 1 - i] = tmp;
+        }
+    }
+    if (alt && conv == 'o' && nd == 0) digits[nd++] = '0';
+    if (have_prec && prec > (long long)nd) pzeros = prec - (long long)nd;
+    if (alt && conv == 'o' && pzeros == 0 && digits[0] != '0') pzeros = 1;
+
+    len = (long long)pn + pzeros + nd;
+    pad = width > len ? width - len : 0;
+    if (left) {
+        out_mem(prefix, (size_t)pn);
+        out_fill('0', pzeros);
+        out_mem(digits, (size_t)nd);
+        out_fill(' ', pad);
+    } else if (zero && !have_prec) {
+        out_mem(prefix, (size_t)pn);
+        out_fill('0', pad + pzeros);
+        out_mem(digits, (size_t)nd);
+    } else {
+        out_fill(' ', pad);
+        out_mem(prefix, (size_t)pn);
+        out_fill('0', pzeros);
+        out_mem(digits, (size_t)nd);
+    }
 }
 
 int main(int argc, char **argv)
@@ -210,87 +387,85 @@ int main(int argc, char **argv)
                 continue;
             }
             if (*p != '%') {
-                out_ch(*p++);
+                out_mem(p, 1);
+                p++;
                 continue;
             }
             /* Conversion specification. */
             p++;
             if (*p == '%') {
-                out_ch('%');
+                out_mem("%", 1);
                 p++;
                 continue;
             }
             {
-                char fmt[160];
-                size_t fl = 0;
-                int lflag = 0, zero_flag = 0, any_flag = 0;
-                int width = 0, have_width = 0, have_prec = 0, prec = 0;
+                int plus = 0, space = 0, alt = 0, zero = 0, left = 0;
+                int have_width = 0, have_prec = 0;
+                long long width_ll = 0, prec_ll = 0, width;
                 char conv;
-                const char *arg = NULL;
-                int arg_taken = 0;
 
-                fmt[fl++] = '%';
                 while (*p && strchr("-+ #0", *p)) {
-                    if (*p == '-') lflag = 1;
-                    if (*p == '0') zero_flag = 1;
-                    if (fl < sizeof fmt - 1) fmt[fl++] = *p;
-                    any_flag = 1;
+                    switch (*p) {
+                    case '-': left = 1; break;
+                    case '+': plus = 1; break;
+                    case ' ': space = 1; break;
+                    case '#': alt = 1; break;
+                    case '0': zero = 1; break;
+                    }
                     p++;
                 }
-                (void)any_flag;
-                (void)zero_flag;
-
                 if (*p == '*') {
-                    long long w = 0;
                     p++;
                     if (argi < argc) {
-                        arg = argv[argi++];
-                        if (parse_ll_arg(arg, &w) != 0) { bad_num(arg); w = 0; }
-                    }
-                    if (w < 0) {
-                        if (!lflag) { lflag = 1; fmt[fl++] = '-'; }
-                        width = (int)(w == (-9223372036854775807LL - 1) ? 0 : -w);
+                        const char *s = argv[argi++];
+                        if (parse_ll_arg(s, &width_ll) != 0) {
+                            bad_num(s);
+                            width_ll = 0;
+                        }
                     } else {
-                        width = (int)w;
+                        width_ll = 0;
                     }
-                    if (width > 100000000) width = 100000000;
-                    fl += (size_t)snprintf(fmt + fl, sizeof fmt - fl, "%d", width);
+                    if (width_ll < 0) {
+                        left = 1;
+                        width_ll = (width_ll == (-9223372036854775807LL - 1))
+                                   ? 0 : -width_ll;
+                    }
+                    if (width_ll > 2147483647LL) width_ll = 2147483647LL;
                     have_width = 1;
                 } else if (*p >= '0' && *p <= '9') {
                     while (*p >= '0' && *p <= '9') {
-                        width = width * 10 + (*p - '0');
-                        if (width > 100000000) width = 100000000;
-                        if (fl < sizeof fmt - 1) fmt[fl++] = *p;
+                        if (width_ll <= 2147483647LL) {
+                            width_ll = width_ll * 10 + (*p - '0');
+                            if (width_ll > 2147483647LL) width_ll = 2147483647LL;
+                        }
                         p++;
                     }
                     have_width = 1;
                 }
+                width = have_width ? width_ll : 0;
                 if (*p == '.') {
                     p++;
                     have_prec = 1;
-                    prec = 0;
-                    if (fl < sizeof fmt - 1) fmt[fl++] = '.';
+                    prec_ll = 0;
                     if (*p == '*') {
-                        long long pr = 0;
                         p++;
                         if (argi < argc) {
-                            arg = argv[argi++];
-                            if (parse_ll_arg(arg, &pr) != 0) { bad_num(arg); pr = 0; }
-                        }
-                        if (pr < 0) {
-                            /* Negative precision is treated as omitted. */
-                            have_prec = 0;
-                            fl--;
+                            const char *s = argv[argi++];
+                            if (parse_ll_arg(s, &prec_ll) != 0) {
+                                bad_num(s);
+                                prec_ll = 0;
+                            }
                         } else {
-                            prec = (int)pr;
-                            if (prec > 100000000) prec = 100000000;
-                            fl += (size_t)snprintf(fmt + fl, sizeof fmt - fl, "%d", prec);
+                            prec_ll = 0;
                         }
+                        if (prec_ll < 0) have_prec = 0;
+                        else if (prec_ll > 2147483647LL) prec_ll = 2147483647LL;
                     } else {
                         while (*p >= '0' && *p <= '9') {
-                            prec = prec * 10 + (*p - '0');
-                            if (prec > 100000000) prec = 100000000;
-                            if (fl < sizeof fmt - 1) fmt[fl++] = *p;
+                            if (prec_ll <= 2147483647LL) {
+                                prec_ll = prec_ll * 10 + (*p - '0');
+                                if (prec_ll > 2147483647LL) prec_ll = 2147483647LL;
+                            }
                             p++;
                         }
                     }
@@ -310,57 +485,35 @@ int main(int argc, char **argv)
                 }
                 used = 1;
 
-                if (conv != 'b' || 1) {
-                    if (argi < argc && conv != 'b') {
-                        /* fallthrough: taken below per conversion */
-                    }
-                }
-
                 if (conv == 'c') {
                     const char *s = "";
-                    char c = 0;
-                    if (argi < argc) { s = argv[argi++]; arg_taken = 1; }
-                    (void)arg_taken;
-                    c = s[0];
-                    if (!have_width) width = 0;
-                    if (lflag) {
-                        if (c) out_ch(c);
-                        for (int k = 0; k < width - (c ? 1 : 0); k++) out_ch(' ');
-                    } else {
-                        for (int k = 0; k < width - (c ? 1 : 0); k++) out_ch(' ');
-                        if (c) out_ch(c);
-                    }
+                    if (argi < argc) s = argv[argi++];
+                    emit_char(s[0], width, left);
                     continue;
                 }
 
                 if (conv == 's' || conv == 'b') {
                     const char *s = "";
-                    if (argi < argc) { s = argv[argi++]; }
+                    if (argi < argc) s = argv[argi++];
                     if (conv == 's') {
-                        fmt[fl++] = 's';
-                        fmt[fl] = '\0';
-                        emit_s(fmt, s);
+                        emit_string(s, have_prec, prec_ll, width, left);
                     } else {
                         int stop_here = 0;
-                        fmt[fl++] = 's';
-                        fmt[fl] = '\0';
+                        const char *q = s;
                         scratch.len = 0;
-                        {
-                            const char *q = s;
-                            while (*q) {
-                                if (*q == '\\') {
-                                    q++;
-                                    if (do_escape(&q, &scratch, 1, 1)) {
-                                        stop_here = 1;
-                                        break;
-                                    }
-                                } else {
-                                    buf_ch(&scratch, *q++);
+                        while (*q) {
+                            if (*q == '\\') {
+                                q++;
+                                if (do_escape(&q, &scratch, 1, 1)) {
+                                    stop_here = 1;
+                                    break;
                                 }
+                            } else {
+                                buf_ch(&scratch, *q++);
                             }
                         }
                         buf_ch(&scratch, '\0');
-                        emit_s(fmt, scratch.data);
+                        emit_string(scratch.data, have_prec, prec_ll, width, left);
                         if (stop_here) stop_output = 1;
                     }
                     continue;
@@ -376,28 +529,26 @@ int main(int argc, char **argv)
                             if (s) bad_num(s);
                             v = 0;
                         }
-                        fmt[fl++] = 'l'; fmt[fl++] = 'l'; fmt[fl++] = conv; fmt[fl] = '\0';
-                        emit_ll(fmt, v);
+                        emit_integer(conv, 1, v, 0, plus, space, alt, zero,
+                                     have_prec, prec_ll, width, left);
                     } else if (conv == 'o' || conv == 'u' || conv == 'x' || conv == 'X') {
                         unsigned long long v;
                         if (parse_ull_arg(s, &v) != 0) {
                             if (s) bad_num(s);
                             v = 0;
                         }
-                        fmt[fl++] = 'l'; fmt[fl++] = 'l'; fmt[fl++] = conv; fmt[fl] = '\0';
-                        emit_ull(fmt, v);
+                        emit_integer(conv, 0, 0, v, plus, space, alt, zero,
+                                     have_prec, prec_ll, width, left);
                     } else {
                         long double v;
                         if (parse_float_arg(s, &v) != 0) {
                             if (s) bad_num(s);
                             v = 0;
                         }
-                        fmt[fl++] = 'L'; fmt[fl++] = conv; fmt[fl] = '\0';
-                        emit_ld(fmt, v);
+                        emit_float(plus, space, alt, zero, have_prec, prec_ll,
+                                   conv, v, width, left);
                     }
                 }
-                (void)have_prec; (void)prec;
-                (void)have_width; (void)zero_flag; (void)any_flag;
             }
         }
         if (stop_output || !used) break;

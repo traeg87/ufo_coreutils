@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <locale.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,20 +55,25 @@ static void field_bounds(const char *s, long long field, size_t *fs, size_t *fe)
         size_t i = 0;
         long long f;
         if (field <= 1) {
+            /* Field 1 starts at the beginning and includes leading blanks. */
             *fs = 0;
+            while (i < len && blank_ch((unsigned char)s[i])) i++;
             while (i < len && !blank_ch((unsigned char)s[i])) i++;
             *fe = i;
             return;
         }
+        while (i < len && blank_ch((unsigned char)s[i])) i++;
         while (i < len && !blank_ch((unsigned char)s[i])) i++;
         for (f = 2; f <= field; f++) {
-            while (i < len && blank_ch((unsigned char)s[i])) i++;
             if (f == field) {
+                /* Later fields include the blanks after the previous field. */
                 *fs = i;
+                while (i < len && blank_ch((unsigned char)s[i])) i++;
                 while (i < len && !blank_ch((unsigned char)s[i])) i++;
                 *fe = i;
                 return;
             }
+            while (i < len && blank_ch((unsigned char)s[i])) i++;
             while (i < len && !blank_ch((unsigned char)s[i])) i++;
         }
         *fs = *fe = len;
@@ -115,7 +121,18 @@ static long double numeric_value(const char *s, size_t st, size_t en)
     char *p = tmp;
     char *end;
     long double v;
+    char *q;
+    int digits = 0;
     while (*p == ' ' || *p == '\t') p++;
+    q = p;
+    if (*q == '+' || *q == '-') q++;
+    while (*q >= '0' && *q <= '9') { q++; digits++; }
+    if (*q == '.') {
+        q++;
+        while (*q >= '0' && *q <= '9') { q++; digits++; }
+    }
+    if (digits == 0) { free(tmp); return 0.0L; }
+    *q = '\0';
     errno = 0;
     v = strtold(p, &end);
     if (end == p) v = 0.0L;
@@ -203,7 +220,12 @@ static int parse_pos(const char **pp, long long *out, int allow_zero)
     long long v = 0;
     const char *p = *pp;
     if (*p < '0' || *p > '9') return -1;
-    while (*p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); p++; }
+    while (*p >= '0' && *p <= '9') {
+        int d = *p - '0';
+        if (v > (LLONG_MAX - d) / 10) return -1;
+        v = v * 10 + d;
+        p++;
+    }
     if (v == 0 && !allow_zero) return -1;
     *pp = p;
     *out = v;
@@ -217,10 +239,10 @@ static int parse_key(const char *spec, struct key *k)
     memset(k, 0, sizeof *k);
     k->fl = gflags;
     if (parse_pos(&p, &k->f1, 0) != 0) return -1;
-    if (*p == '.') {
-        p++;
-        if (parse_pos(&p, &k->c1, 1) != 0) return -1;
-    }
+            if (*p == '.') {
+            p++;
+            if (parse_pos(&p, &k->c1, 0) != 0) return -1;
+        }
     while (*p && *p != ',') {
         switch (*p) {
         case 'b': k->fl.b = 1; break;
@@ -238,7 +260,7 @@ static int parse_key(const char *spec, struct key *k)
         if (parse_pos(&p, &k->f2, 0) != 0) return -1;
         if (*p == '.') {
             p++;
-            if (parse_pos(&p, &k->c2, 1) != 0) return -1;
+            if (parse_pos(&p, &k->c2, 0) != 0) return -1;
         }
         while (*p) {
             switch (*p) {
@@ -461,7 +483,12 @@ int main(int argc, char **argv)
         const char *path = nfiles > 0 ? argv[optind] : NULL;
         if (read_lines(path, &lines) != 0) return 2;
         for (i = 1; i < (int)lines.n; i++) {
-            if (line_compare(lines.v[i - 1], lines.v[i]) > 0) {
+            int bad;
+            if (unique_flag)
+                bad = whole_line_compare_keyonly(lines.v[i - 1], lines.v[i]) >= 0;
+            else
+                bad = line_compare(lines.v[i - 1], lines.v[i]) > 0;
+            if (bad) {
                 if (!check_quiet)
                     fprintf(stderr, "%s: %s:%d: disorder: %s\n", cu_prog,
                             path ? path : "-", i + 1, lines.v[i]);
@@ -481,7 +508,7 @@ int main(int argc, char **argv)
             if (read_lines(argv[i], &lines) != 0) status = 2;
         }
     }
-    qsort(lines.v, lines.n, sizeof *lines.v, qcmp);
+    if (lines.n > 0) qsort(lines.v, lines.n, sizeof *lines.v, qcmp);
     {
         FILE *out = stdout;
         int is_stdout = 1;

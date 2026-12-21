@@ -1,6 +1,7 @@
 #include "cu.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +14,11 @@ static int lookup_signal(const char *spec)
     if (!spec || !*spec) return -1;
     for (i = 0; spec[i]; i++)
         if (spec[i] < '0' || spec[i] > '9') { all_digits = 0; break; }
-    if (all_digits) return atoi(spec);
+    if (all_digits) {
+        long long v;
+        if (cu_parse_ll(spec, &v) != 0 || v < 0 || v > INT_MAX) return -1;
+        return (int)v;
+    }
     return cu_signal_by_name(spec);
 }
 
@@ -51,8 +56,9 @@ int main(int argc, char **argv)
                 return 1;
             }
             {
-                const char *name = cu_signal_name((int)v);
-                if (!name && v >= 128) name = cu_signal_name((int)v - 128);
+                long long sv = v >= 128 ? v - 128 : v;
+                const char *name = cu_signal_name((int)sv);
+                if (!name && sv == 0) name = "0";
                 if (!name) {
                     cu_error(0, 0, "invalid signal number '%lld'", v);
                     return 1;
@@ -92,7 +98,7 @@ int main(int argc, char **argv)
     for (; i < argc; i++) {
         long long v;
         pid_t pid;
-        if (cu_parse_ll(argv[i], &v) != 0) {
+        if (cu_parse_ll(argv[i], &v) != 0 || v < INT_MIN || v > INT_MAX) {
             cu_error(0, 0, "invalid process id '%s'", argv[i]);
             status = 1;
             continue;

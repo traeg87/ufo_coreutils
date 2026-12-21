@@ -36,6 +36,9 @@ sam () { # sam description file1 file2
 eq "echo -n" "abc" "$("$BIN/echo" -n abc)"
 eq "echo default" "a b" "$("$BIN/echo" a b)"
 eq "printf format" "3.14 ok" "$("$BIN/printf" '%.2f %s' 3.14159 ok)"
+eq "printf inf zero flag" "       inf" "$("$BIN/printf" '%010f' inf)"
+eq "printf large float precision bytes" 100002 "$("$BIN/printf" '%.100000f' 1.5 | "$BIN/wc" -c | "$BIN/tr" -d ' ')"
+eq "printf large g precision exponent" "e-05" "$("$BIN/printf" '%#.100000g' 0.000030517578125 | "$BIN/cut" -c100002-100005)"
 mkdir sub
 eq "pwd" "$TMP/sub" "$(cd sub && "$BIN/pwd")"
 eq "basename" "c.txt" "$("$BIN/basename" /a/b/c.txt)"
@@ -71,6 +74,9 @@ printf 'hello\n' > src
 "$BIN/cp" src dst; sam "cp" src dst
 mkdir tree && printf '1\n' > tree/one && printf '2\n' > tree/two
 "$BIN/cp" -R tree treecopy; sam "cp -R file" tree/one treecopy/one
+mkdir -p selfdir/sub && printf 'x\n' > selfdir/f
+"$BIN/cp" -R selfdir selfdir/sub >/dev/null 2>&1; eq "cp -R into itself status" 1 $?
+eq "cp -R into itself leaves no copy" 1 "$(test -d selfdir/sub/selfdir; echo $?)"
 "$BIN/mv" dst moved; eq "mv removed old" 1 "$(test -e dst; echo $?)"
 "$BIN/ln" src hard; eq "ln link count" 2 "$("$BIN/ls" -l src | awk '$1 ~ /^-/ {print $2}')"
 "$BIN/link" src hard2; eq "link count 3" 3 "$("$BIN/ls" -l src | awk '$1 ~ /^-/ {print $2}')"
@@ -615,6 +621,45 @@ eq "timeout -p exit" 7 "$("$BIN/timeout" -p 5 sh -c 'exit 7'; echo $?)"
 eq "timeout -p signal" 143 "$("$BIN/timeout" -p 1 "$BIN/sleep" 5; echo $?)"
 "$BIN/timeout" 1 no_such_cmd_xyz 2>/dev/null; eq "timeout missing utility" 127 $?
 
+# ---------------------------------------------------------------- review fixes
+"$BIN/pathchk" -p /usr/bin; eq "pathchk -p absolute" 0 $?
+"$BIN/pathchk" -p /usr/; eq "pathchk -p trailing slash" 0 $?
+"$BIN/pathchk" -p //a; eq "pathchk -p double slash" 0 $?
+"$BIN/split" -b 1 -l 1 f 2>/dev/null; nonzero "split -b and -l" $?
+printf 'a b\n' > k20
+"$BIN/sort" -k2.0 k20 2>/dev/null; nonzero "sort -k2.0 rejected" $?
+printf '  b\n a\nb\n' > sortlead
+eq "sort -k1 leading blanks" "  b
+ a
+b" "$(LC_ALL=C "$BIN/sort" -k1 sortlead)"
+mkdir xdir && chmod 644 xdir && "$BIN/chmod" +X xdir
+eq "chmod +X directory" "drwxr-xr-x" "$("$BIN/ls" -ld xdir | awk '{print $1}')"
+"$BIN/touch" -t 202602291200.00 badt 2>/dev/null; nonzero "touch -t invalid day" $?
+eq "basename empty" 1 "$("$BIN/basename" '' | "$BIN/wc" -c | tr -d ' ')"
+printf 'abcdef' > od6
+eq "od -N limit bytes" "616263" "$("$BIN/od" -An -tx1 -N 3 od6 | tr -d ' \n')"
+mkdir -p rmtree/a && printf x > rmtree/a/f
+printf 'y\nn\n' | "$BIN/rm" -ri rmtree > /dev/null 2>&1
+eq "rm -ri decline nested" 0 $?
+eq "rm -ri leaves tree" 0 "$(test -f rmtree/a/f; echo $?)"
+printf 'n\n' | "$BIN/rm" -ri rmtree > /dev/null 2>&1
+eq "rm -ri decline root" 0 $?
+"$BIN/rm" -rf rmtree
+eq "tr -cs squeeze set2" "a
+b
+c" "$(printf 'a---b   c' | "$BIN/tr" -cs 'a-z' '\n')"
+eq "tr -s with translation" "A--B" "$(printf 'aa--bb\n' | "$BIN/tr" -s 'a-z' 'A-Z')"
+eq "tr -ds SET2 squeeze" "." "$(printf 'a..b\n' | "$BIN/tr" -ds 'a-z' '.')"
+"$BIN/tr" 'z-a' X < /dev/null 2>/dev/null; nonzero "tr reverse range rejected" $?
+"$BIN/id" -r > /dev/null 2>&1; nonzero "id -r needs -g/-G/-u" $?
+"$BIN/id" -G -r > /dev/null; eq "id -G -r" 0 $?
+eq "kill -l 128" "0" "$("$BIN/kill" -l 128)"
+eq "kill -l 0" "0" "$("$BIN/kill" -l 0)"
+rm -f ./-
+printf hi | "$BIN/tee" - > /dev/null
+eq "tee dash literal file" "hi" "$("$BIN/cat" ./-)"
+rm -f ./-
+
 if command -v python3 > /dev/null 2>&1; then
     python3 - "$BIN" <<'PYPTY'
 import os, pty, subprocess, select, sys, tempfile, shutil
@@ -663,6 +708,8 @@ try:
     rc, out = run(['sh', '-c', cmd], cwd=d)
     nohup_ok = os.path.exists(d + '/nohup.out') and open(d + '/nohup.out').read() == 'hi'
     chk('nohup', rc == 0 and nohup_ok, rc, out + b' listing=' + repr(os.listdir(d)).encode())
+    rc, out = run(['sh', '-c', 'cd ' + d + ' && ' + B + '/nohup sh -c "test -t 0"'])
+    chk('nohup stdin /dev/null', rc == 1, rc, out)
 finally:
     shutil.rmtree(d, ignore_errors=True)
 sys.exit(0 if ok else 1)

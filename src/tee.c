@@ -3,15 +3,11 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-#define MAX_FILES 1024
 #define BUFSZ 65536
-
-static int fds[MAX_FILES];
-static const char *names[MAX_FILES];
-static int nfiles;
 
 static int write_one(int fd, const char *name, const char *buf, size_t len)
 {
@@ -26,6 +22,9 @@ int main(int argc, char **argv)
 {
     int opt, append = 0, status = 0, i;
     char buf[BUFSZ];
+    int *fds = NULL;
+    const char **names = NULL;
+    size_t nfiles = 0, cap = 0, active;
 
     cu_init(argv[0]);
     while ((opt = getopt(argc, argv, "ai")) != -1) {
@@ -40,32 +39,30 @@ int main(int argc, char **argv)
     for (i = optind; i < argc; i++) {
         int fd;
         int flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
-        if (strcmp(argv[i], "-") == 0) {
-            fd = STDOUT_FILENO;
-        } else {
-            fd = open(argv[i], flags, 0666);
-            if (fd < 0) {
-                cu_error(0, errno, "%s", argv[i]);
-                status = 1;
-                continue;
-            }
-        }
-        if (nfiles < MAX_FILES) {
-            fds[nfiles] = fd;
-            names[nfiles] = argv[i];
-            nfiles++;
-        } else {
-            cu_error(0, 0, "too many files");
-            if (fd != STDOUT_FILENO) close(fd);
+        fd = open(argv[i], flags, 0666);
+        if (fd < 0) {
+            cu_error(0, errno, "%s", argv[i]);
             status = 1;
+            continue;
         }
+        if (nfiles == cap) {
+            cap = cap ? cap * 2 : 16;
+            fds = cu_xrealloc(fds, cap * sizeof *fds);
+            names = cu_xrealloc(names, cap * sizeof *names);
+        }
+        fds[nfiles] = fd;
+        names[nfiles] = argv[i];
+        nfiles++;
     }
     if (nfiles == 0 && optind == argc) {
+        fds = cu_xrealloc(fds, sizeof *fds);
+        names = cu_xrealloc(names, sizeof *names);
         fds[0] = STDOUT_FILENO;
         names[0] = "standard output";
         nfiles = 1;
     }
-    for (;;) {
+    active = nfiles;
+    while (active > 0) {
         ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
         if (n < 0) {
             if (errno == EINTR) continue;
@@ -74,21 +71,17 @@ int main(int argc, char **argv)
             break;
         }
         if (n == 0) break;
-        for (i = 0; i < nfiles; i++) {
+        for (i = 0; i < (int)nfiles; i++) {
             if (fds[i] < 0) continue;
             if (write_one(fds[i], names[i], buf, (size_t)n) != 0) {
                 status = 1;
-                if (fds[i] == STDOUT_FILENO) {
-                    /* Keep draining stdin? No: output is gone. */
-                    goto done;
-                }
                 if (fds[i] != STDOUT_FILENO) close(fds[i]);
                 fds[i] = -1;
+                active--;
             }
         }
     }
-done:
-    for (i = 0; i < nfiles; i++) {
+    for (i = 0; i < (int)nfiles; i++) {
         if (fds[i] > STDOUT_FILENO) {
             if (close(fds[i]) != 0) {
                 cu_error(0, errno, "%s", names[i]);
@@ -96,5 +89,7 @@ done:
             }
         }
     }
+    free(fds);
+    free(names);
     return status;
 }

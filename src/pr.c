@@ -16,60 +16,91 @@ static int expand_on, intab_on;
 static char expand_char = '\t', intab_char = '\t';
 static int expand_gap = 8, intab_gap = 8;
 
+struct obuf {
+    char *s;
+    size_t n, cap;
+};
+
+static void ob_reserve(struct obuf *b, size_t extra)
+{
+    size_t need = b->n + extra + 1;
+    if (need < b->n) cu_error(0, ENOMEM, "line too long");
+    if (need <= b->cap) return;
+    {
+        size_t ncap = b->cap ? b->cap : 64;
+        while (ncap < need) {
+            if (ncap > ((size_t)-1) / 2) { ncap = need; break; }
+            ncap *= 2;
+        }
+        b->s = cu_xrealloc(b->s, ncap);
+        b->cap = ncap;
+    }
+}
+
+static void ob_putc(struct obuf *b, char c)
+{
+    ob_reserve(b, 1);
+    b->s[b->n++] = c;
+}
+
 /* Transform a line according to -e (expand tabs) and -i (compress spaces). */
 static char *transform_line(const char *s, size_t len)
 {
-    char *out = cu_xmalloc(len * 8 + 8);
-    size_t w = 0, i;
+    struct obuf out;
+    size_t i;
+    memset(&out, 0, sizeof out);
     if (expand_on) {
         size_t col = 0;
         for (i = 0; i < len; i++) {
             if (s[i] == expand_char) {
                 size_t next = (col / (size_t)expand_gap + 1) * (size_t)expand_gap;
-                while (col < next) { out[w++] = ' '; col++; }
+                if (next < col) next = (size_t)-1;
+                while (col < next) { ob_putc(&out, ' '); col++; if (col == (size_t)-1) break; }
             } else {
-                out[w++] = s[i];
+                ob_putc(&out, s[i]);
                 col++;
             }
         }
     } else {
-        memcpy(out, s, len);
-        w = len;
+        ob_reserve(&out, len);
+        memcpy(out.s, s, len);
+        out.n = len;
     }
     if (intab_on) {
-        char *tmp = out;
-        size_t r = 0, o = 0, col = 0, n = w;
-        out = cu_xmalloc(n * 2 + 8);
+        char *tmp = out.s;
+        size_t n = out.n;
+        size_t r = 0, col = 0;
+        struct obuf o2;
+        memset(&o2, 0, sizeof o2);
         while (r < n) {
             if (tmp[r] == ' ') {
                 size_t run = 0;
                 while (r + run < n && tmp[r + run] == ' ') run++;
+                r += run;
                 while (run > 0) {
                     size_t next = (col / (size_t)intab_gap + 1) * (size_t)intab_gap;
                     size_t need = next - col;
                     if (need <= run) {
-                        out[o++] = intab_char;
+                        ob_putc(&o2, intab_char);
                         run -= need;
                         col += need;
                     } else {
-                        out[o++] = ' ';
+                        ob_putc(&o2, ' ');
                         run--;
                         col++;
                     }
                 }
-                r += 0; /* consumed below */
             } else {
-                out[o++] = tmp[r++];
+                ob_putc(&o2, tmp[r++]);
                 col++;
-                continue;
             }
-            while (r < n && tmp[r] == ' ') r++;
         }
-        w = o;
         free(tmp);
+        out = o2;
     }
-    out[w] = '\0';
-    return out;
+    ob_reserve(&out, 0);
+    out.s[out.n] = '\0';
+    return out.s;
 }
 
 static void lb_add(struct linebuf *lb, const char *s, size_t len)
@@ -135,7 +166,7 @@ int main(int argc, char **argv)
             if (isdigit((unsigned char)*p)) {
                 char *ep;
                 long v = strtol(p, &ep, 10);
-                if (*ep == '\0' && v >= 1) { columns = (int)v; continue; }
+                if (*ep == '\0' && v >= 1 && v <= 2147483647L) { columns = (int)v; continue; }
             }
             while (*p) {
                 char c = *p++;
@@ -155,7 +186,7 @@ int main(int argc, char **argv)
                     else {
                         char *ep;
                         long v = strtol(val, &ep, 10);
-                        if (*ep != '\0' || v < 0) { cu_error(2, 0, "invalid number '%s'", val); return 2; }
+                        if (*ep != '\0' || v < 0 || v > 2147483647L) { cu_error(2, 0, "invalid number '%s'", val); return 2; }
                         if (c == 'l') lines_per_page = v;
                         else if (c == 'o') offset = v;
                         else width = v;
@@ -170,7 +201,7 @@ int main(int argc, char **argv)
                     if (*p && isdigit((unsigned char)*p)) {
                         char *ep;
                         long v = strtol(p, &ep, 10);
-                        if (*ep != '\0' || v < 1 || v > 100) {
+                        if (*ep != '\0' || v < 1 || v > 2147483647L) {
                             cu_error(2, 0, "invalid number width '%s'", p);
                             return 2;
                         }
@@ -194,7 +225,7 @@ int main(int argc, char **argv)
                     if (*p && isdigit((unsigned char)*p)) {
                         char *ep;
                         long v = strtol(p, &ep, 10);
-                        if (*ep != '\0' || v < 1) {
+                        if (*ep != '\0' || v < 1 || v > 2147483647L) {
                             cu_error(2, 0, "invalid tab width '%s'", p);
                             return 2;
                         }
@@ -287,7 +318,7 @@ int main(int argc, char **argv)
                             putchar('\n');
                             if (double_space) putchar('\n');
                         }
-                        if (form_feed) putchar('\f');
+                        if (form_feed && !no_header) putchar('\f');
                         else if (!no_header) {
                             long used = (long)(rend - row) * (double_space ? 2 : 1);
                             long total = body;
@@ -371,7 +402,7 @@ int main(int argc, char **argv)
                     putchar('\n');
                     if (double_space) putchar('\n');
                 }
-                if (form_feed) putchar('\f');
+                if (form_feed && !no_header) putchar('\f');
                 else if (!no_header) {
                     long used = (long)(rend - row) * (double_space ? 2 : 1);
                     while (used++ < body) putchar('\n');

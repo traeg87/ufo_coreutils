@@ -45,23 +45,28 @@ static int opt_m, opt_T, opt_u, opt_q, opt_H;
 static int opt_boot, opt_dead, opt_login, opt_proc, opt_run, opt_time, opt_all;
 static int status;
 
-static void copy_field(char *dst, size_t cap, const char *src, size_t srclen)
+/* Copy a utmp/chars field up to its first NUL or the field size. */
+static char *field_str(const char *src, size_t srclen)
 {
     size_t n = 0;
-    while (n < srclen && n + 1 < cap && src[n] != '\0') {
-        dst[n] = src[n];
-        n++;
-    }
-    dst[n] = '\0';
+    while (n < srclen && src[n] != '\0') n++;
+    return cu_xstrndup(src, n);
+}
+
+static char *dev_path(const char *line)
+{
+    size_t n = strlen(line);
+    char *p = cu_xmalloc(n + 6);
+    memcpy(p, "/dev/", 5);
+    memcpy(p + 5, line, n + 1);
+    return p;
 }
 
 static char tty_state(const char *line)
 {
-    char path[512];
-    int fd;
-    if (strlen(line) + 6 >= sizeof path) return '?';
-    snprintf(path, sizeof path, "/dev/%s", line);
-    fd = open(path, O_WRONLY | O_NOCTTY | O_NONBLOCK);
+    char *path = dev_path(line);
+    int fd = open(path, O_WRONLY | O_NOCTTY | O_NONBLOCK);
+    free(path);
     if (fd >= 0) { close(fd); return '+'; }
     if (errno == EACCES) return '-';
     return '?';
@@ -69,12 +74,11 @@ static char tty_state(const char *line)
 
 static void idle_string(const char *line, char *buf, size_t cap)
 {
-    char path[512];
+    char *path = dev_path(line);
     struct stat st;
     time_t now = time(NULL);
-    if (strlen(line) + 6 >= sizeof path) { snprintf(buf, cap, "?"); return; }
-    snprintf(path, sizeof path, "/dev/%s", line);
-    if (stat(path, &st) != 0) { snprintf(buf, cap, "?"); return; }
+    if (stat(path, &st) != 0) { free(path); snprintf(buf, cap, "?"); return; }
+    free(path);
     {
         long long idle = (long long)now - (long long)st.st_atime;
         if (idle < 0) idle = 0;
@@ -107,9 +111,8 @@ static void format_time(time_t t, char *buf, size_t cap)
 static void print_user(const struct utmpx *u)
 {
     char tbuf[64];
-    char line[256], user[256];
-    copy_field(line, sizeof line, u->ut_line, sizeof u->ut_line);
-    copy_field(user, sizeof user, u->ut_user, sizeof u->ut_user);
+    char *line = field_str(u->ut_line, sizeof u->ut_line);
+    char *user = field_str(u->ut_user, sizeof u->ut_user);
     format_time((time_t)u->ut_tv.tv_sec, tbuf, sizeof tbuf);
     printf("%-8s ", user);
     if (opt_T) printf("%c ", tty_state(line));
@@ -130,12 +133,14 @@ static void print_user(const struct utmpx *u)
     }
 #if CU_HAVE_UT_HOST
     if (u->ut_host[0] != '\0') {
-        char host[256];
-        copy_field(host, sizeof host, u->ut_host, sizeof u->ut_host);
+        char *host = field_str(u->ut_host, sizeof u->ut_host);
         printf(" (%s)", host);
+        free(host);
     }
 #endif
     putchar('\n');
+    free(line);
+    free(user);
 }
 
 /* Print a BOOT_TIME/RUN_LVL/etc. style entry. */
@@ -166,9 +171,9 @@ static int want_type(short type)
 #else /* !CU_HAVE_UTMPX: OpenBSD-style utmp.h with no type/pid fields */
 static void legacy_user(const struct utmp *u)
 {
-    char tbuf[64], line[256], user[256];
-    copy_field(line, sizeof line, u->ut_line, sizeof u->ut_line);
-    copy_field(user, sizeof user, u->ut_name, sizeof u->ut_name);
+    char tbuf[64];
+    char *line = field_str(u->ut_line, sizeof u->ut_line);
+    char *user = field_str(u->ut_name, sizeof u->ut_name);
     format_time(u->ut_time, tbuf, sizeof tbuf);
     printf("%-8s ", user);
     if (opt_T) printf("%c ", tty_state(line));
@@ -179,11 +184,13 @@ static void legacy_user(const struct utmp *u)
         printf(" %-6s %-8s", ibuf, "");
     }
     if (u->ut_host[0] != '\0') {
-        char host[256];
-        copy_field(host, sizeof host, u->ut_host, sizeof u->ut_host);
+        char *host = field_str(u->ut_host, sizeof u->ut_host);
         printf(" (%s)", host);
+        free(host);
     }
     putchar('\n');
+    free(line);
+    free(user);
 }
 
 static int legacy_main(const char *file, const char *ttyline, int have_tty)
@@ -201,15 +208,21 @@ static int legacy_main(const char *file, const char *ttyline, int have_tty)
     }
     if (opt_q) {
         while (fp && fread(&u, sizeof u, 1, fp) == 1) {
-            char user[256], line[256];
+            char *user, *line;
             if (!u.ut_name[0] || !u.ut_line[0]) continue;
-            copy_field(user, sizeof user, u.ut_name, sizeof u.ut_name);
-            copy_field(line, sizeof line, u.ut_line, sizeof u.ut_line);
-            if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) continue;
+            user = field_str(u.ut_name, sizeof u.ut_name);
+            line = field_str(u.ut_line, sizeof u.ut_line);
+            if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) {
+                free(user);
+                free(line);
+                continue;
+            }
             if (!first) putchar(' ');
             fputs(user, stdout);
             first = 0;
             count++;
+            free(user);
+            free(line);
         }
         printf("\n# users=%d\n", count);
         if (fp) fclose(fp);
@@ -218,11 +231,12 @@ static int legacy_main(const char *file, const char *ttyline, int have_tty)
     }
     if (opt_H) print_header();
     while (fp && fread(&u, sizeof u, 1, fp) == 1) {
-        char line[256];
+        char *line;
         if (!u.ut_name[0] || !u.ut_line[0]) continue;
-        copy_field(line, sizeof line, u.ut_line, sizeof u.ut_line);
-        if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) continue;
-        if (any_special && !opt_all) continue;
+        line = field_str(u.ut_line, sizeof u.ut_line);
+        if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) { free(line); continue; }
+        if (any_special && !opt_all) { free(line); continue; }
+        free(line);
         legacy_user(&u);
     }
     if (fp) fclose(fp);
@@ -235,7 +249,7 @@ int main(int argc, char **argv)
 {
     int opt;
     const char *file = NULL;
-    char ttyline[256];
+    const char *ttyline = NULL;
     int have_tty = 0;
 
     cu_init(argv[0]);
@@ -275,7 +289,7 @@ int main(int argc, char **argv)
         const char *tn = ttyname(STDIN_FILENO);
         if (tn) {
             if (strncmp(tn, "/dev/", 5) == 0) tn += 5;
-            snprintf(ttyline, sizeof ttyline, "%s", tn);
+            ttyline = tn;
             have_tty = 1;
         }
     }
@@ -299,15 +313,21 @@ int main(int argc, char **argv)
         struct utmpx *u;
         int first = 1;
         while ((u = getutxent()) != NULL) {
-            char user[256], line[256];
+            char *user, *line;
             if (u->ut_type != USER_PROCESS) continue;
-            copy_field(user, sizeof user, u->ut_user, sizeof u->ut_user);
-            copy_field(line, sizeof line, u->ut_line, sizeof u->ut_line);
-            if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) continue;
+            user = field_str(u->ut_user, sizeof u->ut_user);
+            line = field_str(u->ut_line, sizeof u->ut_line);
+            if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) {
+                free(user);
+                free(line);
+                continue;
+            }
             if (!first) putchar(' ');
             fputs(user, stdout);
             first = 0;
             count++;
+            free(user);
+            free(line);
         }
         printf("\n# users=%d\n", count);
         endutxent();
@@ -318,9 +338,12 @@ int main(int argc, char **argv)
     {
         struct utmpx *u;
         while ((u = getutxent()) != NULL) {
-            char line[256];
-            copy_field(line, sizeof line, u->ut_line, sizeof u->ut_line);
-            if (opt_m && (!have_tty || strcmp(line, ttyline) != 0)) continue;
+            if (opt_m) {
+                char *line = field_str(u->ut_line, sizeof u->ut_line);
+                int match = have_tty && strcmp(line, ttyline) == 0;
+                free(line);
+                if (!match) continue;
+            }
             if (!want_type(u->ut_type)) continue;
             if (u->ut_type == USER_PROCESS) {
                 print_user(u);
@@ -333,11 +356,11 @@ int main(int argc, char **argv)
             } else if (u->ut_type == INIT_PROCESS) {
                 print_record("INIT", "proc", u);
             } else if (u->ut_type == RUN_LVL) {
-                char rl[16];
-                size_t k;
-                for (k = 0; k < sizeof u->ut_id && u->ut_id[k]; k++) rl[k] = u->ut_id[k];
-                rl[k] = '\0';
-                if (k == 0) snprintf(rl, sizeof rl, "%s", "?");
+                /* The run-level byte lives in the low byte of ut_pid. */
+                unsigned char lv = (unsigned char)(u->ut_pid & 0xff);
+                char rl[2];
+                rl[0] = lv ? (char)lv : '?';
+                rl[1] = '\0';
                 print_record("run-level", rl, u);
             } else if (u->ut_type == NEW_TIME || u->ut_type == OLD_TIME) {
                 print_record("clock", "change", u);

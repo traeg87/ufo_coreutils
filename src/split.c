@@ -2,6 +2,8 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -48,6 +50,11 @@ static int next_output(void)
         out_fd = -1;
         if (flush_rc != 0) return -1;
     }
+    if ((size_t)suffix_len > SIZE_MAX - plen - 1) {
+        cu_error(0, 0, "suffix length too large");
+        status = 1;
+        return -1;
+    }
     name = cu_xmalloc(plen + (size_t)suffix_len + 1);
     memcpy(name, out_prefix, plen);
     for (i = suffix_len - 1; i >= 0; i--) {
@@ -61,8 +68,6 @@ static int next_output(void)
         status = 1;
         return -1;
     }
-    free(out_name);
-    out_name = name;
     out_fd = open(name, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (out_fd < 0) {
         cu_error(0, errno, "%s", name);
@@ -70,6 +75,8 @@ static int next_output(void)
         status = 1;
         return -1;
     }
+    free(out_name);
+    out_name = name;
     return 0;
 }
 
@@ -102,8 +109,13 @@ static int parse_count(const char *s, unsigned long long *out)
     if (*s < '0' || *s > '9') return -1;
     v = strtoull(s, &end, 10);
     if (errno || end == s) return -1;
-    if (*end == 'k' || *end == 'K') { v *= 1024ULL; end++; }
-    else if (*end == 'm' || *end == 'M') { v *= 1024ULL * 1024ULL; end++; }
+    if (*end == 'k' || *end == 'K') {
+        if (v > ULLONG_MAX / 1024ULL) return -1;
+        v *= 1024ULL; end++;
+    } else if (*end == 'm' || *end == 'M') {
+        if (v > ULLONG_MAX / (1024ULL * 1024ULL)) return -1;
+        v *= 1024ULL * 1024ULL; end++;
+    }
     if (*end != '\0') return -1;
     *out = v;
     return 0;
@@ -113,7 +125,7 @@ int main(int argc, char **argv)
 {
     int opt;
     unsigned long long line_count = 1000, byte_count = 0;
-    int byte_mode = 0, have_lines = 0;
+    int byte_mode = 0, have_lines = 0, have_bytes = 0;
     const char *in_path = NULL;
     FILE *fp = stdin;
 
@@ -122,7 +134,7 @@ int main(int argc, char **argv)
         switch (opt) {
         case 'a': {
             long long v;
-            if (cu_parse_ll(optarg, &v) != 0 || v < 1 || v > 20) {
+            if (cu_parse_ll(optarg, &v) != 0 || v < 1 || v > 2147483647LL) {
                 cu_error(2, 0, "invalid suffix length '%s'", optarg);
                 return 2;
             }
@@ -135,19 +147,24 @@ int main(int argc, char **argv)
                 return 2;
             }
             byte_mode = 1;
+            have_bytes = 1;
             break;
         case 'l': {
             if (parse_count(optarg, &line_count) != 0) {
                 cu_error(2, 0, "invalid line count '%s'", optarg);
                 return 2;
             }
+            byte_mode = 0;
             have_lines = 1;
             break;
         }
         default: return 2;
         }
     }
-    (void)have_lines;
+    if (have_bytes && have_lines) {
+        cu_error(2, 0, "cannot split in more than one way");
+        return 2;
+    }
     if ((byte_mode && byte_count == 0) || line_count == 0) {
         cu_error(2, 0, "count must be greater than zero");
         return 2;

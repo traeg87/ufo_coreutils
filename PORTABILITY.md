@@ -52,9 +52,9 @@ platform encoding:
 ## Verified environments
 
 - Fedora Linux (x86_64), gcc 16.2.1, glibc: `WERROR=1 sh ./build.sh` succeeds and
-  `sh tests/run.sh` passes 383/383 assertions.
+  `sh tests/run.sh` passes 410/410 assertions.
 - Fedora Linux, ASan/UBSan build with `ASAN_OPTIONS=detect_leaks=1`:
-  `sh tests/run.sh` passes 383/383 with no reported leaks or sanitizer errors.
+  `sh tests/run.sh` passes 410/410 with no reported leaks or sanitizer errors.
 - `tty`, `stty` (`-a`, `-g` save/restore, separate operands) and `nohup` with a
   terminal were exercised on a pseudo-terminal via Python's `pty` module; the same
   checks are in `tests/run.sh` when `python3` is available.

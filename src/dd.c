@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -79,14 +80,17 @@ static int parse_num(const char *s, unsigned long long *out)
     v = strtoull(s, &end, 10);
     if (errno || end == s) return -1;
     if (*end) {
+        unsigned long long mult;
         switch (*end) {
-        case 'b': v *= 512ULL; break;
-        case 'c': break;
-        case 'k': case 'K': v *= 1024ULL; break;
-        case 'm': case 'M': v *= 1024ULL * 1024ULL; break;
-        case 'w': v *= 2ULL; break;
+        case 'b': mult = 512ULL; break;
+        case 'c': mult = 1; break;
+        case 'k': case 'K': mult = 1024ULL; break;
+        case 'm': case 'M': mult = 1024ULL * 1024ULL; break;
+        case 'w': mult = 2ULL; break;
         default: return -1;
         }
+        if (mult != 1 && v > ULLONG_MAX / mult) return -1;
+        v *= mult;
         end++;
         if (*end) return -1;
     }
@@ -248,6 +252,14 @@ int main(int argc, char **argv)
         cu_error(0, 0, "conv=block/unblock requires cbs and are mutually exclusive");
         return 1;
     }
+    if (ibs > (unsigned long long)SIZE_MAX || obs > (unsigned long long)SIZE_MAX) {
+        cu_error(0, 0, "block size too large");
+        return 1;
+    }
+    if (cbs > (unsigned long long)SIZE_MAX - 2) {
+        cu_error(0, 0, "cbs too large");
+        return 1;
+    }
     if (opt_lcase && opt_ucase) {
         cu_error(0, 0, "conv=lcase and conv=ucase are mutually exclusive");
         return 1;
@@ -269,7 +281,12 @@ int main(int argc, char **argv)
         if (ofd < 0) { cu_error(1, errno, "%s", out_path); return 1; }
     }
     if (seek_blocks > 0) {
-        off_t off = (off_t)(seek_blocks * (unsigned long long)obs);
+        off_t off;
+        if (seek_blocks > (unsigned long long)LLONG_MAX / obs) {
+            cu_error(1, 0, "seek offset too large");
+            return 1;
+        }
+        off = (off_t)(seek_blocks * (unsigned long long)obs);
         if (lseek(ofd, off, SEEK_SET) < 0) {
             cu_error(1, errno, "cannot seek output");
             return 1;

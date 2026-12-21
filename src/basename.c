@@ -19,6 +19,10 @@ int main(int argc, char **argv)
     s = argv[i];
     if (argc - i == 2) suffix = argv[i + 1];
     len = strlen(s);
+    if (len == 0) {
+        putchar('\n');
+        return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
+    }
 
     /* All slashes: result is "/". */
     end = len;

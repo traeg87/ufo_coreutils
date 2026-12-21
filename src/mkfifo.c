@@ -13,7 +13,7 @@ int main(int argc, char **argv)
     while ((opt = getopt(argc, argv, "m:")) != -1) {
         switch (opt) {
         case 'm':
-            if (cu_parse_mode(optarg, 0, 0, &mode) != 0) {
+            if (cu_parse_mode(optarg, 0666, 0, &mode) != 0) {
                 cu_error(2, 0, "invalid mode '%s'", optarg);
                 return 2;
             }

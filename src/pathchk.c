@@ -25,10 +25,6 @@ static int check_portable(const char *path)
     for (i = 0; path[i]; i++) {
         unsigned char c = (unsigned char)path[i];
         if (c == '/') {
-            if (comp == 0) {
-                cu_error(0, 0, "empty component in '%s'", path);
-                return -1;
-            }
             comp = 0;
         } else {
             if (!portable_char(c)) {
@@ -41,10 +37,6 @@ static int check_portable(const char *path)
                 return -1;
             }
         }
-    }
-    if (comp == 0 && i > 1) {
-        cu_error(0, 0, "trailing slash in '%s'", path);
-        return -1;
     }
     return 0;
 }

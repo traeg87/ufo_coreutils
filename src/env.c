@@ -10,18 +10,25 @@ static char *empty_env[] = { NULL };
 
 int main(int argc, char **argv)
 {
-    int opt, i, clear = 0;
+    int i = 1, clear = 0;
     static char *empty_env2[] = { NULL };
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "i")) != -1) {
-        switch (opt) {
-        case 'i': clear = 1; break;
-        default: return 125;
+    while (i < argc) {
+        if (strcmp(argv[i], "-i") == 0 || strcmp(argv[i], "-") == 0) {
+            clear = 1;
+            i++;
+        } else if (strcmp(argv[i], "--") == 0) {
+            i++;
+            break;
+        } else if (argv[i][0] == '-' && argv[i][1] != '\0') {
+            cu_error(0, 0, "invalid option '%s'", argv[i]);
+            return 125;
+        } else {
+            break;
         }
     }
     if (clear) environ = empty_env;
-    i = optind;
     while (i < argc) {
         char *eq = strchr(argv[i], '=');
         if (!eq) break;

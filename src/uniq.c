@@ -14,10 +14,13 @@ static size_t key_offset(const char *line, ssize_t len)
     unsigned long long f;
     for (f = 0; f < skip_fields && i < len; f++) {
         while (i < len && (line[i] == ' ' || line[i] == '\t')) i++;
-        while (i < len && line[i] != ' ' && line[i] != '\t' && line[i] != '\n') i++;
+        while (i < len && line[i] != ' ' && line[i] != '\t') i++;
     }
-    i += (ssize_t)skip_chars;
-    if (i > len) i = len;
+    {
+        unsigned long long rem = (unsigned long long)(len - i);
+        if (skip_chars >= rem) i = len;
+        else i += (ssize_t)skip_chars;
+    }
     return (size_t)i;
 }
 
@@ -29,7 +32,7 @@ int main(int argc, char **argv)
     FILE *in = stdin, *out = stdout;
     char *prev = NULL, *cur = NULL;
     size_t pcap = 0, ccap = 0;
-    ssize_t plen = 0, clen;
+    ssize_t plen = 0, clen, pcontent = 0;
     size_t pkey = 0, ckey = 0;
     unsigned long long count = 0;
     int have_prev = 0;
@@ -89,18 +92,21 @@ int main(int argc, char **argv)
     }
 
     for (;;) {
+        ssize_t ccontent;
         clen = getline(&cur, &ccap, in);
         if (clen < 0) break;
-        ckey = key_offset(cur, clen);
-        if (have_prev && clen - (ssize_t)ckey == plen - (ssize_t)pkey &&
-            memcmp(cur + ckey, prev + pkey, (size_t)(clen - (ssize_t)ckey)) == 0) {
+        ccontent = clen;
+        if (ccontent > 0 && cur[ccontent - 1] == '\n') ccontent--;
+        ckey = key_offset(cur, ccontent);
+        if (have_prev && ccontent - (ssize_t)ckey == pcontent - (ssize_t)pkey &&
+            memcmp(cur + ckey, prev + pkey, (size_t)(ccontent - (ssize_t)ckey)) == 0) {
             count++;
             continue;
         }
         if (have_prev) {
             int show = 1;
-            if (dflag && !uflag && count == 1) show = 0;
-            if (uflag && !dflag && count > 1) show = 0;
+            if (dflag && count == 1) show = 0;
+            if (uflag && count > 1) show = 0;
             if (show) {
                 if (cflag) fprintf(out, "%7llu ", count);
                 fwrite(prev, 1, (size_t)plen, out);
@@ -113,14 +119,15 @@ int main(int argc, char **argv)
             cur = t; ccap = tc;
         }
         plen = clen;
+        pcontent = ccontent;
         pkey = ckey;
         have_prev = 1;
         count = 1;
     }
     if (have_prev) {
         int show = 1;
-        if (dflag && !uflag && count == 1) show = 0;
-        if (uflag && !dflag && count > 1) show = 0;
+        if (dflag && count == 1) show = 0;
+        if (uflag && count > 1) show = 0;
         if (show) {
             if (cflag) fprintf(out, "%7llu ", count);
             fwrite(prev, 1, (size_t)plen, out);

@@ -1,6 +1,7 @@
 #include "cu.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -48,10 +49,10 @@ int main(int argc, char **argv)
             return 0;
         }
         free(buf);
-        cap *= 2;
-        if (cap > ((size_t)1 << 26)) {
+        if (cap > (size_t)-1 / 2) {
             cu_error(0, ENAMETOOLONG, "%s", path);
             return 1;
         }
+        cap *= 2;
     }
 }

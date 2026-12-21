@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -346,6 +347,11 @@ static int apply_token(char **toks, int ntoks, int *pos, struct termios *t, int 
         errno = 0;
         n = strtol(val, &ep, 10);
         if (errno || *ep != '\0' || n < 0) return -1;
+        if ((strcmp(name, "min") == 0 || strcmp(name, "time") == 0) &&
+            (unsigned long)n > (unsigned long)UCHAR_MAX) {
+            cu_error(0, ERANGE, "invalid integer argument: '%s'", val);
+            return -1;
+        }
         if (strcmp(name, "min") == 0) { t->c_cc[VMIN] = (cc_t)n; *changed = 1; }
         else if (strcmp(name, "time") == 0) { t->c_cc[VTIME] = (cc_t)n; *changed = 1; }
         else if (strcmp(name, "speed") == 0 || strcmp(name, "ispeed") == 0 || strcmp(name, "ospeed") == 0) {

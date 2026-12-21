@@ -70,16 +70,24 @@ static int remove_entry(const char *path)
                 names[nnames++] = cu_xstrdup(de->d_name);
             }
             closedir(d);
+            if (nnames > 0 && interactive_flag && !force_flag &&
+                !prompt_yes("descend into directory", path)) {
+                for (k = 0; k < nnames; k++) free(names[k]);
+                free(names);
+                return 1;
+            }
             for (k = 0; k < nnames; k++) {
                 char *child = join_path(path, names[k]);
-                if (remove_entry(child) != 0) rc = -1;
+                int r = remove_entry(child);
+                if (r < 0) rc = -1;
+                else if (r > 0 && rc == 0) rc = 1;
                 free(child);
                 free(names[k]);
             }
             free(names);
         }
         if (rc != 0) return rc;
-        if (interactive_flag && !prompt_yes("remove directory", path)) return 0;
+        if (interactive_flag && !prompt_yes("remove directory", path)) return 1;
         if (rmdir(path) != 0) {
             cu_error(0, errno, "cannot remove '%s'", path);
             return -1;
@@ -87,12 +95,27 @@ static int remove_entry(const char *path)
         return 0;
     }
     if (interactive_flag && !force_flag && !prompt_yes("remove file", path))
-        return 0;
+        return 1;
     if (unlink(path) != 0) {
         if (force_flag && errno == ENOENT) return 0;
         cu_error(0, errno, "cannot remove '%s'", path);
         return -1;
     }
+    return 0;
+}
+
+static int refuse_name(const char *path)
+{
+    size_t len = strlen(path), end = len, start;
+    size_t clen;
+    while (end > 1 && path[end - 1] == '/') end--;
+    if (end == 0) return 0;
+    if (end == 1 && path[0] == '/') return 1;
+    start = end;
+    while (start > 0 && path[start - 1] != '/') start--;
+    clen = end - start;
+    if (clen == 1 && path[start] == '.') return 1;
+    if (clen == 2 && path[start] == '.' && path[start + 1] == '.') return 1;
     return 0;
 }
 
@@ -116,7 +139,12 @@ int main(int argc, char **argv)
         return 2;
     }
     for (i = optind; i < argc; i++) {
-        if (remove_entry(argv[i]) != 0) status = 1;
+        if (refuse_name(argv[i])) {
+            cu_error(0, 0, "refusing to remove '%s'", argv[i]);
+            status = 1;
+            continue;
+        }
+        if (remove_entry(argv[i]) < 0) status = 1;
     }
     return status;
 }

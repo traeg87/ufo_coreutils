@@ -1,6 +1,7 @@
 #include "cu.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -26,31 +27,47 @@ static int head_lines(FILE *fp, const char *name, long long n, int kind)
             goto out;
         }
         {
-            char **ring = cu_xcalloc((size_t)n, sizeof *ring);
-            size_t *rlens = cu_xcalloc((size_t)n, sizeof *rlens);
-            long long total = 0, k;
+            unsigned long long ulimit = (unsigned long long)n;
+            size_t limit = ulimit > (unsigned long long)SIZE_MAX ? SIZE_MAX : (size_t)ulimit;
+            char **ring = NULL;
+            size_t *rlens = NULL;
+            size_t rcap = 0, total = 0, k;
             while ((len = getline(&line, &cap, fp)) >= 0) {
-                long long slot = total % n;
-                if (total >= n && ring[slot]) {
+                if (rcap < limit && total == rcap) {
+                    size_t ncap = rcap ? rcap * 2 : 16;
+                    if (ncap > limit || ncap < rcap) ncap = limit;
+                    ring = cu_xrealloc(ring, ncap * sizeof *ring);
+                    rlens = cu_xrealloc(rlens, ncap * sizeof *rlens);
+                    memset(ring + rcap, 0, (ncap - rcap) * sizeof *ring);
+                    rcap = ncap;
+                }
+                if (total < rcap) {
+                    ring[total] = cu_xmalloc((size_t)len);
+                    memcpy(ring[total], line, (size_t)len);
+                    rlens[total] = (size_t)len;
+                    total++;
+                } else if (rcap > 0) {
+                    size_t slot = total % rcap;
                     if (fwrite(ring[slot], 1, rlens[slot], stdout) != rlens[slot]) {
                         cu_error(0, errno, "write error");
-                        for (k = 0; k < n; k++) free(ring[k]);
+                        for (k = 0; k < rcap; k++) free(ring[k]);
                         free(ring); free(rlens); free(line);
                         return 1;
                     }
+                    free(ring[slot]);
+                    ring[slot] = cu_xmalloc((size_t)len);
+                    memcpy(ring[slot], line, (size_t)len);
+                    rlens[slot] = (size_t)len;
+                    total++;
                 }
-                free(ring[slot]);
-                ring[slot] = cu_xmalloc((size_t)len);
-                memcpy(ring[slot], line, (size_t)len);
-                rlens[slot] = (size_t)len;
-                total++;
             }
             if (ferror(fp)) { cu_error(0, errno, "%s: read error", name); status = 1; }
-            for (k = 0; k < n; k++) free(ring[k]);
+            for (k = 0; k < rcap; k++) free(ring[k]);
             free(ring); free(rlens);
         }
         goto out;
     }
+    if (kind == 0 && n == 0) goto out;
     while ((len = getline(&line, &cap, fp)) >= 0) {
         idx++;
         if (kind == 0 && idx > n) break;
@@ -120,13 +137,25 @@ static int head_bytes(FILE *fp, const char *name, long long n, int kind)
         return status;
     }
     {
-        size_t keep = (size_t)n;
-        size_t cap = keep + sizeof chunk;
-        char *buf = cu_xmalloc(cap);
-        size_t qlen = 0;
+        unsigned long long uk = (unsigned long long)n;
+        size_t keep = uk > (unsigned long long)SIZE_MAX ? SIZE_MAX : (size_t)uk;
+        char *buf = NULL;
+        size_t qlen = 0, qcap = 0;
         for (;;) {
             size_t got = fread(chunk, 1, sizeof chunk, fp);
+            size_t need;
             if (got == 0) break;
+            need = qlen + got;
+            if (need < qlen) { cu_error(0, ENOMEM, "buffer overflow"); free(buf); return 1; }
+            if (need > qcap) {
+                size_t ncap = qcap ? qcap : 65536;
+                while (ncap < need) {
+                    if (ncap > SIZE_MAX / 2) { ncap = need; break; }
+                    ncap *= 2;
+                }
+                buf = cu_xrealloc(buf, ncap);
+                qcap = ncap;
+            }
             memcpy(buf + qlen, chunk, got);
             qlen += got;
             if (qlen > keep) {

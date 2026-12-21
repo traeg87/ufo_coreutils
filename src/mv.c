@@ -56,19 +56,32 @@ static int remove_tree(const char *path)
         DIR *d = opendir(path);
         struct dirent *de;
         int rc = 0;
+        char **kids = NULL;
+        size_t nk = 0, kcap = 0, k;
         if (!d) {
             cu_error(0, errno, "cannot open directory '%s'", path);
             return -1;
         }
+        errno = 0;
         while ((de = readdir(d)) != NULL) {
-            char *child;
             if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
                 continue;
-            child = join_path(path, de->d_name);
-            if (remove_tree(child) != 0) rc = -1;
-            free(child);
+            if (nk == kcap) {
+                kcap = kcap ? kcap * 2 : 16;
+                kids = cu_xrealloc(kids, kcap * sizeof *kids);
+            }
+            kids[nk++] = join_path(path, de->d_name);
+        }
+        if (errno != 0) {
+            cu_error(0, errno, "reading directory '%s'", path);
+            rc = -1;
         }
         closedir(d);
+        for (k = 0; k < nk; k++) {
+            if (remove_tree(kids[k]) != 0) rc = -1;
+            free(kids[k]);
+        }
+        free(kids);
         if (rc != 0) return rc;
         if (rmdir(path) != 0) {
             cu_error(0, errno, "cannot remove '%s'", path);
@@ -104,23 +117,38 @@ static int copy_tree(const char *src, const char *dst, const struct stat *sst)
         DIR *d;
         struct dirent *de;
         int rc = 0;
+        char **names = NULL;
+        size_t nn = 0, ncap = 0, k;
         if (mkdir(dst, (sst->st_mode & 0777) | 0700) != 0) {
             cu_error(0, errno, "mkdir '%s'", dst);
             return -1;
         }
         d = opendir(src);
         if (!d) { cu_error(0, errno, "opendir '%s'", src); return -1; }
+        errno = 0;
         while ((de = readdir(d)) != NULL) {
-            char *s2, *d2;
-            struct stat cst;
             if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
                 continue;
-            s2 = join_path(src, de->d_name);
-            d2 = join_path(dst, de->d_name);
-            if (lstat(s2, &cst) != 0 || copy_tree(s2, d2, &cst) != 0) rc = -1;
-            free(s2); free(d2);
+            if (nn == ncap) {
+                ncap = ncap ? ncap * 2 : 16;
+                names = cu_xrealloc(names, ncap * sizeof *names);
+            }
+            names[nn++] = cu_xstrdup(de->d_name);
+        }
+        if (errno != 0) {
+            cu_error(0, errno, "reading directory '%s'", src);
+            rc = -1;
         }
         closedir(d);
+        for (k = 0; k < nn; k++) {
+            char *s2 = join_path(src, names[k]);
+            char *d2 = join_path(dst, names[k]);
+            struct stat cst;
+            if (lstat(s2, &cst) != 0 || copy_tree(s2, d2, &cst) != 0) rc = -1;
+            free(s2); free(d2); free(names[k]);
+        }
+        free(names);
+        if (chown(dst, sst->st_uid, sst->st_gid) != 0) { /* best effort */ }
         if (chmod(dst, sst->st_mode & 07777) != 0) { /* best effort */ }
         {
             struct timespec ts[2];
@@ -149,8 +177,8 @@ static int copy_tree(const char *src, const char *dst, const struct stat *sst)
             if (cu_write_all(dfd, buf, (size_t)n) < 0) { cu_error(0, errno, "write '%s'", dst); rc = -1; break; }
         }
         close(sfd);
-        if (fchmod(dfd, sst->st_mode & 07777) != 0) { /* best effort */ }
         if (fchown(dfd, sst->st_uid, sst->st_gid) != 0) { /* best effort */ }
+        if (fchmod(dfd, sst->st_mode & 07777) != 0) { /* best effort */ }
         {
             struct timespec ts[2];
             ts[0] = CU_ST_ATIM(sst); ts[1] = CU_ST_MTIM(sst);

@@ -54,9 +54,9 @@ static void print_name_or_num(int is_user, unsigned long id)
 }
 
 static void collect_groups(struct gid_list *l, gid_t rgid, gid_t egid,
-                           const char *user, const struct passwd *pw)
+                           const char *user, const struct passwd *pw, int real_only)
 {
-    add_gid(l, egid);
+    if (!real_only) add_gid(l, egid);
     add_gid(l, rgid);
     if (user && pw) {
         struct group *gr;
@@ -106,9 +106,9 @@ int main(int argc, char **argv)
         cu_error(2, 0, "-n requires -g, -G, or -u");
         return 2;
     }
-    if (rflag && Gflag) {
-        cu_error(2, 0, "-r cannot be used with -G");
-        return 2;
+    if (rflag && !(gflag || Gflag || uflag)) {
+        cu_error(0, 0, "printing only names or real IDs requires -u, -g, or -G");
+        return 1;
     }
     if (optind < argc) user = argv[optind];
 
@@ -143,7 +143,7 @@ int main(int argc, char **argv)
     }
     if (Gflag) {
         size_t i;
-        collect_groups(&gl, rgid, egid, user, pw);
+        collect_groups(&gl, rgid, egid, user, pw, rflag);
         for (i = 0; i < gl.n; i++) {
             if (i) putchar(' ');
             if (nflag) print_name_or_num(0, (unsigned long)gl.v[i]);
@@ -170,7 +170,7 @@ int main(int argc, char **argv)
         print_name_or_num(0, (unsigned long)egid);
         putchar(')');
     }
-    collect_groups(&gl, rgid, egid, user, pw);
+    collect_groups(&gl, rgid, egid, user, pw, 0);
     printf(" groups=");
     {
         size_t i;

@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -14,8 +15,8 @@ struct otype {
     int size;
 };
 
-static struct otype types[32];
-static int ntypes;
+static struct otype *types;
+static size_t ntypes, captypes;
 static char addr_base = 'o';
 static int verbose_flag, status;
 
@@ -29,7 +30,6 @@ static const char *ascii_names[128] = {
 
 static int add_type(char kind, int size)
 {
-    if (ntypes >= (int)(sizeof types / sizeof types[0])) return -1;
     if (kind == 'a' || kind == 'c') {
         if (size == 0) size = 1;
         if (size != 1) return -1;
@@ -41,6 +41,10 @@ static int add_type(char kind, int size)
         if (size != 1 && size != 2 && size != 4 && size != 8) return -1;
     } else {
         return -1;
+    }
+    if (ntypes == captypes) {
+        captypes = captypes ? captypes * 2 : 16;
+        types = cu_xrealloc(types, captypes * sizeof *types);
     }
     types[ntypes].kind = kind;
     types[ntypes].size = size;
@@ -56,7 +60,12 @@ static int parse_type_string(const char *s)
         int size = 0;
         if (!strchr("acdfoux", kind)) return -1;
         if (*p >= '0' && *p <= '9') {
-            while (*p >= '0' && *p <= '9') { size = size * 10 + (*p - '0'); p++; }
+            while (*p >= '0' && *p <= '9') {
+                int d = *p - '0';
+                if (size > (INT_MAX - d) / 10) return -1;
+                size = size * 10 + d;
+                p++;
+            }
         }
         if (add_type(kind, size) != 0) return -1;
     }
@@ -67,13 +76,20 @@ static int parse_count(const char *s, unsigned long long *out)
 {
     char *end;
     unsigned long long v;
-    if (!s || !*s) return -1;
+    if (!s || !*s || *s == '-' || *s == '+') return -1;
     errno = 0;
     v = strtoull(s, &end, 0);
     if (errno || end == s) return -1;
-    if (*end == 'b' || *end == 'B') { v *= 512ULL; end++; }
-    else if (*end == 'k' || *end == 'K') { v *= 1024ULL; end++; }
-    else if (*end == 'm' || *end == 'M') { v *= 1024ULL * 1024ULL; end++; }
+    if (*end == 'b' || *end == 'B') {
+        if (v > ULLONG_MAX / 512ULL) return -1;
+        v *= 512ULL; end++;
+    } else if (*end == 'k' || *end == 'K') {
+        if (v > ULLONG_MAX / 1024ULL) return -1;
+        v *= 1024ULL; end++;
+    } else if (*end == 'm' || *end == 'M') {
+        if (v > ULLONG_MAX / (1024ULL * 1024ULL)) return -1;
+        v *= 1024ULL * 1024ULL; end++;
+    }
     if (*end != '\0') return -1;
     *out = v;
     return 0;
@@ -130,6 +146,16 @@ static int addr_width(void)
     return 7;
 }
 
+static uint64_t load_uint(const unsigned char *p, size_t size)
+{
+    switch (size) {
+    case 1: { uint8_t x; memcpy(&x, p, 1); return x; }
+    case 2: { uint16_t x; memcpy(&x, p, 2); return x; }
+    case 4: { uint32_t x; memcpy(&x, p, 4); return x; }
+    default: { uint64_t x; memcpy(&x, p, 8); return x; }
+    }
+}
+
 static void print_field(const struct otype *t, const unsigned char *data, size_t avail, size_t off)
 {
     unsigned char tmp[8];
@@ -178,9 +204,7 @@ static void print_field(const struct otype *t, const unsigned char *data, size_t
             printf(" %23.14e", d);
         }
     } else {
-        uint64_t v = 0;
-        size_t k;
-        for (k = 0; k < (size_t)t->size; k++) v |= ((uint64_t)tmp[k]) << (8 * k);
+        uint64_t v = load_uint(tmp, (size_t)t->size);
         if (t->kind == 'x') {
             printf(" %0*" PRIx64, 2 * t->size, v);
         } else if (t->kind == 'o') {
@@ -234,13 +258,19 @@ static size_t read_block(struct reader *r, unsigned char *buf, size_t bsize)
     size_t got = 0;
     while (got < bsize) {
         ssize_t n;
-        if (r->limit == 0) break;
-        if (r->fd < 0 && open_next(r) != 0) break;
-        n = read(r->fd, buf + got, bsize - got);
+        {
+            size_t want = bsize - got;
+            if (r->limit == 0) break;
+            if (r->limit != (unsigned long long)-1 && r->limit < (unsigned long long)want)
+                want = (size_t)r->limit;
+            if (r->fd < 0 && open_next(r) != 0) break;
+            n = read(r->fd, buf + got, want);
+        }
         if (n < 0) {
             if (errno == EINTR) continue;
             cu_error(0, errno, "read error");
             status = 1;
+            if (r->fd != STDIN_FILENO) close(r->fd);
             r->fd = -1;
             continue;
         }
@@ -262,7 +292,7 @@ int main(int argc, char **argv)
     size_t bsize = 16;
     struct reader r;
     unsigned char *block, *prev;
-    size_t prevlen = 0, blen;
+    size_t prevlen = 0, blen, t;
     unsigned long long total = 0;
     int starred = 0, modern_opts = 0;
     size_t nfiles;
@@ -274,29 +304,36 @@ int main(int argc, char **argv)
             modern_opts = 1;
             if (strlen(optarg) != 1 || !strchr("doxn", optarg[0])) {
                 cu_error(2, 0, "invalid address base '%s'", optarg);
+                free(types);
                 return 2;
             }
             addr_base = optarg[0];
             break;
         case 'j':
             modern_opts = 1;
-            if (parse_count(optarg, &skip) != 0) { cu_error(2, 0, "invalid skip '%s'", optarg); return 2; }
+            if (parse_count(optarg, &skip) != 0) { cu_error(2, 0, "invalid skip '%s'", optarg); free(types); return 2; }
             break;
         case 'N':
             modern_opts = 1;
-            if (parse_count(optarg, &limit) != 0) { cu_error(2, 0, "invalid count '%s'", optarg); return 2; }
+            if (parse_count(optarg, &limit) != 0) { cu_error(2, 0, "invalid count '%s'", optarg); free(types); return 2; }
             break;
         case 't':
             modern_opts = 1;
-            if (parse_type_string(optarg) != 0) { cu_error(2, 0, "invalid type string '%s'", optarg); return 2; }
+            if (parse_type_string(optarg) != 0) { cu_error(2, 0, "invalid type string '%s'", optarg); free(types); return 2; }
             break;
         case 'w': {
             char *ep;
-            long v;
+            unsigned long long v;
             errno = 0;
-            v = strtol(optarg, &ep, 10);
-            if (errno || ep == optarg || *ep != '\0' || v < 1 || v > 65536) {
+            if (optarg[0] == '-' || optarg[0] == '+' || optarg[0] == '\0') {
                 cu_error(2, 0, "invalid width '%s'", optarg);
+                free(types);
+                return 2;
+            }
+            v = strtoull(optarg, &ep, 10);
+            if (errno || ep == optarg || *ep != '\0' || v < 1 || v > (unsigned long long)SIZE_MAX) {
+                cu_error(2, 0, "invalid width '%s'", optarg);
+                free(types);
                 return 2;
             }
             bsize = (size_t)v;
@@ -312,7 +349,7 @@ int main(int argc, char **argv)
         case 'x': add_type('x', 2); break;
         case 'i': add_type('d', 2); break;
         case 'f': add_type('f', 4); break;
-        default: return 2;
+        default: free(types); return 2;
         }
     }
     if (ntypes == 0) add_type('o', 2);
@@ -323,10 +360,12 @@ int main(int argc, char **argv)
             unsigned long long off;
             if (parse_legacy_offset(last, &off) != 0) {
                 cu_error(2, 0, "invalid offset '%s'", last);
+                free(types);
                 return 2;
             }
             if (skip > ULLONG_MAX - off) {
                 cu_error(2, 0, "offset too large");
+                free(types);
                 return 2;
             }
             skip += off;
@@ -368,12 +407,12 @@ int main(int argc, char **argv)
         cu_error(0, 0, "cannot skip past end of input");
         free(block);
         free(prev);
+        free(types);
         return 1;
     }
     total = skip;
 
     for (;;) {
-        int t;
         blen = read_block(&r, block, bsize);
         if (blen == 0) break;
         if (!verbose_flag && prevlen == blen && memcmp(prev, block, blen) == 0) {
@@ -407,5 +446,6 @@ int main(int argc, char **argv)
     if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
     free(block);
     free(prev);
+    free(types);
     return status;
 }

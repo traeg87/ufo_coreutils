@@ -18,6 +18,13 @@ static int parse_digits(const char *s, int n, int *out)
     return 0;
 }
 
+static int days_in_month(int year, int mon)
+{
+    static const int md[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    int leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    return mon == 2 && leap ? 29 : md[mon - 1];
+}
+
 static int parse_setdate(const char *s, time_t *out)
 {
     size_t len = strlen(s);
@@ -42,21 +49,24 @@ static int parse_setdate(const char *s, time_t *out)
             year = lt ? lt->tm_year + 1900 : 1970;
         }
     } else if (mainlen == 10) {
-        if (parse_digits(s, 2, &yy) || parse_digits(s + 2, 2, &mon) ||
-            parse_digits(s + 4, 2, &day) || parse_digits(s + 6, 2, &hour) ||
-            parse_digits(s + 8, 2, &min))
+        /* mmddhhmm[cc]yy: two-digit year comes last. */
+        if (parse_digits(s, 2, &mon) || parse_digits(s + 2, 2, &day) ||
+            parse_digits(s + 4, 2, &hour) || parse_digits(s + 6, 2, &min) ||
+            parse_digits(s + 8, 2, &yy))
             return -1;
         year = yy >= 69 ? 1900 + yy : 2000 + yy;
     } else if (mainlen == 12) {
-        if (parse_digits(s, 2, &cc) || parse_digits(s + 2, 2, &yy) ||
-            parse_digits(s + 4, 2, &mon) || parse_digits(s + 6, 2, &day) ||
-            parse_digits(s + 8, 2, &hour) || parse_digits(s + 10, 2, &min))
+        /* mmddhhmmccyy: century and year come last. */
+        if (parse_digits(s, 2, &mon) || parse_digits(s + 2, 2, &day) ||
+            parse_digits(s + 4, 2, &hour) || parse_digits(s + 6, 2, &min) ||
+            parse_digits(s + 8, 2, &cc) || parse_digits(s + 10, 2, &yy))
             return -1;
         year = cc * 100 + yy;
     } else {
         return -1;
     }
-    if (mon < 1 || mon > 12 || day < 1 || day > 31 || hour > 23 || min > 59)
+    if (mon < 1 || mon > 12 || day < 1 || day > days_in_month(year, mon) ||
+        hour > 23 || min > 59)
         return -1;
     memset(&tm, 0, sizeof tm);
     tm.tm_year = year - 1900;
@@ -83,7 +93,7 @@ static int print_format(const char *fmt, const struct tm *tm)
             return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : -1;
         }
         free(buf);
-        if (cap > (size_t)1 << 20) return -1;
+        if (cap > SIZE_MAX / 2) { errno = ENOMEM; return -1; }
         cap *= 2;
     }
 }

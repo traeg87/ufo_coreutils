@@ -46,7 +46,7 @@ static int parse_octal(const char *s, mode_t *out)
 
 /* Apply one symbolic clause to cur. */
 static int apply_clause(const char *cl, size_t len, mode_t cur, mode_t umask,
-                        mode_t *out_spec)
+                        int is_dir, mode_t *out_spec)
 {
     size_t i = 0;
     unsigned who = 0; /* bit0=u, bit1=g, bit2=o */
@@ -84,7 +84,7 @@ static int apply_clause(const char *cl, size_t len, mode_t cur, mode_t umask,
             if (who & 4) bits |= S_IXOTH;
             saw_perm = 1;
         } else if (c == 'X') {
-            if (S_ISDIR(cur) || (cur & 0111)) {
+            if (is_dir || (cur & 0111)) {
                 if (who & 1) bits |= S_IXUSR;
                 if (who & 2) bits |= S_IXGRP;
                 if (who & 4) bits |= S_IXOTH;
@@ -144,7 +144,7 @@ int cu_parse_mode(const char *spec, mode_t base, mode_t umask, mode_t *out)
         mode_t next;
         while (*p && *p != ',') p++;
         if (p == start) return -1;
-        if (apply_clause(start, (size_t)(p - start), cur, umask, &next) < 0) return -1;
+        if (apply_clause(start, (size_t)(p - start), cur, umask, S_ISDIR(base), &next) < 0) return -1;
         cur = next;
         if (*p == ',') {
             p++;

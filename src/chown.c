@@ -66,8 +66,17 @@ static int parse_ids(const char *spec)
     target_gid = (gid_t)-1;
     if (*left) {
         if (all_digits(left)) {
-            target_uid = (uid_t)strtoul(left, NULL, 10);
-            pw = getpwuid(target_uid);
+            char *ep;
+            unsigned long long v;
+            errno = 0;
+            v = strtoull(left, &ep, 10);
+            if (errno || *ep != '\0' || v >= (unsigned long long)(uid_t)-1) {
+                cu_error(0, 0, "invalid user: '%s'", left);
+                rc = -1;
+            } else {
+                target_uid = (uid_t)v;
+                pw = getpwuid(target_uid);
+            }
         } else {
             pw = getpwnam(left);
             if (!pw) {
@@ -84,7 +93,16 @@ static int parse_ids(const char *spec)
     if (rc == 0 && colon) {
         if (*right) {
             if (all_digits(right)) {
-                target_gid = (gid_t)strtoul(right, NULL, 10);
+                char *ep;
+                unsigned long long v;
+                errno = 0;
+                v = strtoull(right, &ep, 10);
+                if (errno || *ep != '\0' || v >= (unsigned long long)(gid_t)-1) {
+                    cu_error(0, 0, "invalid group: '%s'", right);
+                    rc = -1;
+                } else {
+                    target_gid = (gid_t)v;
+                }
             } else {
                 gr = getgrnam(right);
                 if (!gr) {
@@ -116,7 +134,7 @@ static void change_one(const char *path, int is_link)
         status = 1;
         return;
     }
-    if (stat(path, &st) == 0 && S_ISREG(st.st_mode) && geteuid() != 0 &&
+    if (!is_link && stat(path, &st) == 0 && S_ISREG(st.st_mode) && geteuid() != 0 &&
         (st.st_mode & (S_ISUID | S_ISGID))) {
         /* POSIX: clear set-user-ID and set-group-ID bits for unprivileged callers. */
         chmod(path, st.st_mode & ~(mode_t)(S_ISUID | S_ISGID));
@@ -150,21 +168,34 @@ static void walk(const char *path, int top)
         if (!mark_visited(st.st_dev, st.st_ino)) return;
         if (recursive_flag) {
             DIR *d = opendir(path);
-            struct dirent *de;
+            char **kids = NULL;
+            size_t nk = 0, kcap = 0, k;
             if (!d) {
                 cu_error(0, errno, "cannot open directory '%s'", path);
                 status = 1;
             } else {
+                struct dirent *de;
+                errno = 0;
                 while ((de = readdir(d)) != NULL) {
-                    char *child;
                     if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
                         continue;
-                    child = join_path(path, de->d_name);
-                    walk(child, 0);
-                    free(child);
+                    if (nk == kcap) {
+                        kcap = kcap ? kcap * 2 : 16;
+                        kids = cu_xrealloc(kids, kcap * sizeof *kids);
+                    }
+                    kids[nk++] = join_path(path, de->d_name);
+                }
+                if (errno != 0) {
+                    cu_error(0, errno, "reading directory '%s'", path);
+                    status = 1;
                 }
                 closedir(d);
             }
+            for (k = 0; k < nk; k++) {
+                walk(kids[k], 0);
+                free(kids[k]);
+            }
+            free(kids);
         }
         change_one(path, 0);
     } else {

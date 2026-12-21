@@ -47,19 +47,14 @@ static int should_number(const struct nltype *t, const char *line)
 static void print_number(long long num, int width, const char *sep, int fmt)
 {
     /* fmt: 0 = ln (left), 1 = rn (right, spaces), 2 = rz (right, zeros) */
-    char buf[64];
     if (fmt == 2) {
-        snprintf(buf, sizeof buf, "%0*lld", width, num);
-        fputs(buf, stdout);
+        printf("%0*lld", width, num);
     } else if (fmt == 1) {
-        snprintf(buf, sizeof buf, "%*lld", width, num);
-        fputs(buf, stdout);
+        printf("%*lld", width, num);
     } else {
-        int len;
-        snprintf(buf, sizeof buf, "%lld", num);
-        fputs(buf, stdout);
-        len = (int)strlen(buf);
-        while (len < width) { fputs(" ", stdout); len++; }
+        int len = snprintf(NULL, 0, "%lld", num);
+        printf("%lld", num);
+        while (len < width) { putchar(' '); len++; }
     }
     fputs(sep, stdout);
 }
@@ -76,7 +71,8 @@ int main(int argc, char **argv)
     int opt, status = 0;
     struct nltype body, header, footer;
     long long startnum = 1, incr = 1;
-    int width = 6, fmt = 1, no_reset = 0, join_blank = 1;
+    int width = 6, fmt = 1, no_reset = 0;
+    long long join_blank_ll = 1;
     const char *sep = "\t";
     const char *delim = "\\:";
     const char *file = NULL;
@@ -107,7 +103,7 @@ int main(int argc, char **argv)
         case 'f': if (parse_type(optarg, &footer) != 0) { cu_error(2, 0, "invalid type '%s'", optarg); return 2; } break;
         case 'd': delim = optarg; break;
         case 'i': if (cu_parse_ll(optarg, &incr) != 0) { cu_error(2, 0, "invalid increment '%s'", optarg); return 2; } break;
-        case 'l': { long long v; if (cu_parse_ll(optarg, &v) != 0 || v < 1) { cu_error(2, 0, "invalid blank count '%s'", optarg); return 2; } join_blank = (int)v; break; }
+        case 'l': { long long v; if (cu_parse_ll(optarg, &v) != 0 || v < 1) { cu_error(2, 0, "invalid blank count '%s'", optarg); return 2; } join_blank_ll = v; break; }
         case 'n': {
             if (strcmp(optarg, "ln") == 0) fmt = 0;
             else if (strcmp(optarg, "rn") == 0) fmt = 1;
@@ -119,7 +115,7 @@ int main(int argc, char **argv)
         case 'v': if (cu_parse_ll(optarg, &startnum) != 0) { cu_error(2, 0, "invalid start number '%s'", optarg); return 2; } break;
         case 'w': {
             long long v;
-            if (cu_parse_ll(optarg, &v) != 0 || v < 1) { cu_error(2, 0, "invalid width '%s'", optarg); return 2; }
+            if (cu_parse_ll(optarg, &v) != 0 || v < 1 || v > 2147483647LL) { cu_error(2, 0, "invalid width '%s'", optarg); return 2; }
             width = (int)v;
             break;
         }
@@ -167,9 +163,9 @@ int main(int argc, char **argv)
         }
         {
             struct nltype *t = section == 0 ? &header : (section == 1 ? &body : &footer);
-            if (section == 1 && line[0] == '\0' && t->type == T_ALL && join_blank > 1) {
+            if (section == 1 && line[0] == '\0' && t->type == T_ALL && join_blank_ll > 1) {
                 blank_run++;
-                if (blank_run < join_blank) {
+                if (blank_run < join_blank_ll) {
                     print_blank(width, sep);
                     fputs(line, stdout);
                     if (had_nl) putchar('\n');

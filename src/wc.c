@@ -23,16 +23,21 @@ static int count_fd(int fd, int want_chars, struct counts *out)
     int in_word = 0;
     unsigned long long lines = 0, words = 0, chars = 0, bytes = 0;
     mbstate_t st;
-    char carry[8];
+    char *carry;
+    size_t carry_cap = MB_CUR_MAX > 16 ? MB_CUR_MAX : 16;
     size_t carry_len = 0;
 
+    carry = cu_xmalloc(carry_cap);
     memset(&st, 0, sizeof st);
     memset(out, 0, sizeof *out);
     for (;;) {
         ssize_t n = read(fd, buf, sizeof buf);
         ssize_t i;
         if (n < 0) {
+            int e = errno;
             if (errno == EINTR) continue;
+            free(carry);
+            errno = e;
             return -1;
         }
         if (n == 0) break;
@@ -52,7 +57,7 @@ static int count_fd(int fd, int want_chars, struct counts *out)
             char *p = buf;
             ssize_t left = n;
             if (carry_len > 0) {
-                size_t need = sizeof carry - carry_len;
+                size_t need = carry_cap - carry_len;
                 size_t take = (size_t)left < need ? (size_t)left : need;
                 memcpy(carry + carry_len, p, take);
                 carry_len += take;
@@ -79,7 +84,7 @@ static int count_fd(int fd, int want_chars, struct counts *out)
                 wchar_t wc;
                 size_t r = mbrtowc(&wc, p, (size_t)left, &st);
                 if (r == (size_t)-2) {
-                    if ((size_t)left < sizeof carry) {
+                    if ((size_t)left < carry_cap) {
                         memcpy(carry, p, (size_t)left);
                         carry_len = (size_t)left;
                         break;
@@ -110,6 +115,7 @@ static int count_fd(int fd, int want_chars, struct counts *out)
     out->words = words;
     out->bytes = bytes;
     out->chars = want_chars ? chars : 0;
+    free(carry);
     return 0;
 }
 

@@ -22,6 +22,14 @@ int main(int argc, char **argv)
     sigemptyset(&sa.sa_mask);
     sigaction(SIGHUP, &sa, NULL);
 
+    if (isatty(STDIN_FILENO)) {
+        int devnull = open("/dev/null", O_RDONLY);
+        if (devnull < 0 || dup2(devnull, STDIN_FILENO) < 0) {
+            cu_error(1, errno, "cannot redirect standard input");
+            return 1;
+        }
+        if (devnull > STDERR_FILENO) close(devnull);
+    }
     if (isatty(STDOUT_FILENO)) {
         char *home = getenv("HOME");
         fd = open("nohup.out", O_WRONLY | O_CREAT | O_APPEND, 0600);

@@ -169,13 +169,15 @@ int main(int argc, char **argv)
         case 'k': keep = 1; break;
         case 's': silent = 1; break;
         case 'f': prefix = optarg; break;
-        case 'n':
-            digits = atoi(optarg);
-            if (digits < 1 || digits > 100) {
+        case 'n': {
+            long long v;
+            if (cu_parse_ll(optarg, &v) != 0 || v < 1 || v > 2147483647LL) {
                 cu_error(2, 0, "invalid number of digits '%s'", optarg);
                 return 2;
             }
+            digits = (int)v;
             break;
+        }
         default: return 2;
         }
     }
@@ -184,6 +186,10 @@ int main(int argc, char **argv)
         return 2;
     }
     file = argv[optind++];
+    if (optind >= argc) {
+        cu_error(1, 0, "missing operand after '%s'", file);
+        return 1;
+    }
     /* Read input. */
     {
         FILE *f = fopen(file, "rb");
@@ -234,8 +240,10 @@ int main(int argc, char **argv)
                 sp.repeat = -1;
                 optind++;
             } else if (rep[0] == '{' && isdigit((unsigned char)rep[1])) {
-                long long v = strtoll(rep + 1, &endp, 10);
-                if (*endp == '}' && endp[1] == '\0' && v >= 0) {
+                long long v;
+                errno = 0;
+                v = strtoll(rep + 1, &endp, 10);
+                if (errno == 0 && *endp == '}' && endp[1] == '\0' && v >= 0) {
                     sp.repeat = v;
                     optind++;
                 } else {

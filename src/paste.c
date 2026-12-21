@@ -52,7 +52,7 @@ static int parse_delims(const char *s, struct delim_list *d)
             s++;
         }
     }
-    if (d->n == 0) add_delim(d, "\t", 1);
+    if (d->n == 0) add_delim(d, "", 0);
     return 0;
 }
 

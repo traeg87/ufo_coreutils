@@ -93,6 +93,16 @@ int main(int argc, char **argv)
                 status = 1;
                 continue;
             }
+            if (!symbolic) {
+                struct stat sst;
+                if (stat(argv[i], &sst) == 0 &&
+                    sst.st_dev == dstst.st_dev && sst.st_ino == dstst.st_ino) {
+                    cu_error(0, 0, "'%s' and '%s' are the same file", argv[i], dst);
+                    free(dst);
+                    status = 1;
+                    continue;
+                }
+            }
             if (interactive_flag && !prompt_yes(dst)) {
                 free(dst);
                 continue;

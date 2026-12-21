@@ -92,7 +92,7 @@ int main(int argc, char **argv)
     struct sigaction sa;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "fk:ps:")) != -1) {
+    while ((opt = getopt(argc, argv, "+fk:ps:")) != -1) {
         switch (opt) {
         case 'f': only_child = 1; break;
         case 'k':

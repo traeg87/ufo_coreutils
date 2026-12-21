@@ -1,6 +1,7 @@
 #include "cu.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -11,7 +12,7 @@ int main(int argc, char **argv)
     int idx;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "n:")) != -1) {
+    while ((opt = getopt(argc, argv, "+n:")) != -1) {
         switch (opt) {
         case 'n':
             if (cu_parse_ll(optarg, &inc) != 0) {
@@ -22,7 +23,8 @@ int main(int argc, char **argv)
         default: return 2;
         }
     }
-    (void)inc;
+    if (inc > INT_MAX) inc = INT_MAX;
+    if (inc < INT_MIN) inc = INT_MIN;
     idx = optind;
     if (idx == argc) {
         cu_error(2, 0, "usage: nice [-n increment] utility [argument...]");

@@ -1,6 +1,7 @@
 #include "cu.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <locale.h>
 #include <stdlib.h>
 #include <string.h>
@@ -117,27 +118,26 @@ static int parse_outspec(const char *s)
     const char *p = s;
     while (*p) {
         const char *start;
-        char tok[64];
         size_t tl = 0;
         while (*p == ',' || *p == ' ' || *p == '\t') p++;
         if (!*p) break;
         start = p;
         while (*p && *p != ',' && *p != ' ' && *p != '\t') p++;
         tl = (size_t)(p - start);
-        if (tl >= sizeof tok) return -1;
-        memcpy(tok, start, tl);
-        tok[tl] = '\0';
-        if (strcmp(tok, "0") == 0) {
+        if (tl == 1 && start[0] == '0') {
             add_out(0, 0);
-        } else if (tok[0] == '1' || tok[0] == '2') {
-            const char *q = tok + 1;
+        } else if (tl >= 3 && (start[0] == '1' || start[0] == '2') && start[1] == '.') {
+            size_t k = 2;
             long long f = 0;
-            if (*q != '.') return -1;
-            q++;
-            if (*q < '0' || *q > '9') return -1;
-            while (*q >= '0' && *q <= '9') { f = f * 10 + (*q - '0'); q++; }
-            if (*q != '\0' || f < 1) return -1;
-            add_out(tok[0] - '0', f);
+            if (start[k] < '0' || start[k] > '9') return -1;
+            while (k < tl && start[k] >= '0' && start[k] <= '9') {
+                int d = start[k] - '0';
+                if (f > (LLONG_MAX - d) / 10) return -1;
+                f = f * 10 + d;
+                k++;
+            }
+            if (k != tl || f < 1) return -1;
+            add_out(start[0] - '0', f);
         } else return -1;
     }
     return 0;
@@ -160,8 +160,8 @@ static void emit_joined(const struct line *l1, const struct line *l2)
     } else {
         long long f;
         fputs(get_field(l1, jf1) ? get_field(l1, jf1) : empty_str, stdout);
-        for (f = jf1 + 1; f <= l1->nf; f++) { putchar(outdelim()); fputs(l1->f[f - 1], stdout); }
-        for (f = jf2 + 1; f <= l2->nf; f++) { putchar(outdelim()); fputs(l2->f[f - 1], stdout); }
+        for (f = jf1 + 1; jf1 < l1->nf && f <= l1->nf; f++) { putchar(outdelim()); fputs(l1->f[f - 1], stdout); }
+        for (f = jf2 + 1; jf2 < l2->nf && f <= l2->nf; f++) { putchar(outdelim()); fputs(l2->f[f - 1], stdout); }
     }
     putchar('\n');
 }

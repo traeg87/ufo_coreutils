@@ -2,9 +2,11 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <locale.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <wchar.h>
 
 struct range {
     long long lo, hi;
@@ -44,19 +46,34 @@ static int parse_list(const char *s, struct rlist *l)
         if (*p == '-') {
             p++;
             if (*p < '0' || *p > '9') return -1;
-            while (*p >= '0' && *p <= '9') { hi = hi * 10 + (*p - '0'); p++; if (hi > LLONG_MAX / 10) return -1; }
+            while (*p >= '0' && *p <= '9') {
+                int d = *p - '0';
+                if (hi > (LLONG_MAX - d) / 10) return -1;
+                hi = hi * 10 + d;
+                p++;
+            }
             has_hi = 1;
             lo = 1;
         } else {
             if (*p < '0' || *p > '9') return -1;
-            while (*p >= '0' && *p <= '9') { lo = lo * 10 + (*p - '0'); p++; if (lo > LLONG_MAX / 10) return -1; }
+            while (*p >= '0' && *p <= '9') {
+                int d = *p - '0';
+                if (lo > (LLONG_MAX - d) / 10) return -1;
+                lo = lo * 10 + d;
+                p++;
+            }
             has_lo = 1;
             hi = lo;
             if (*p == '-') {
                 p++;
                 if (*p >= '0' && *p <= '9') {
                     hi = 0;
-                    while (*p >= '0' && *p <= '9') { hi = hi * 10 + (*p - '0'); p++; if (hi > LLONG_MAX / 10) return -1; }
+                    while (*p >= '0' && *p <= '9') {
+                        int d = *p - '0';
+                        if (hi > (LLONG_MAX - d) / 10) return -1;
+                        hi = hi * 10 + d;
+                        p++;
+                    }
                     has_hi = 1;
                 } else {
                     hi = LLONG_MAX;
@@ -107,11 +124,12 @@ int main(int argc, char **argv)
     struct rlist list = { NULL, 0, 0 };
     const char *listspec = NULL;
     char delim = '\t';
-    int suppress = 0, have_d = 0;
+    int suppress = 0, have_d = 0, norun = 0;
     const char *files_start;
     int nfiles;
 
     cu_init(argv[0]);
+    setlocale(LC_ALL, "");
     while ((opt = getopt(argc, argv, "b:c:d:f:ns")) != -1) {
         switch (opt) {
         case 'b': mode = 'b'; listspec = optarg; break;
@@ -125,7 +143,7 @@ int main(int argc, char **argv)
             delim = optarg[0];
             have_d = 1;
             break;
-        case 'n': break;
+        case 'n': norun = 1; break;
         case 's': suppress = 1; break;
         default: return 2;
         }
@@ -160,7 +178,33 @@ int main(int argc, char **argv)
         while ((len = getline(&line, &cap, fp)) >= 0) {
             size_t body = (size_t)len;
             if (body > 0 && line[body - 1] == '\n') body--;
-            if (mode == 'b' || mode == 'c') {
+            if (mode == 'b' && norun) {
+                size_t pos = 0;
+                mbstate_t st;
+                memset(&st, 0, sizeof st);
+                while (pos < body) {
+                    wchar_t wc;
+                    size_t r = mbrtowc(&wc, line + pos, body - pos, &st);
+                    size_t clen;
+                    int take = 0;
+                    if (r == (size_t)-1 || r == (size_t)-2) {
+                        memset(&st, 0, sizeof st);
+                        clen = 1;
+                    } else if (r == 0) {
+                        clen = 1;
+                    } else {
+                        clen = r;
+                    }
+                    {
+                        size_t j;
+                        for (j = 0; j < clen; j++)
+                            if (selected(&list, (long long)(pos + j) + 1)) take = 1;
+                    }
+                    if (take) fwrite(line + pos, 1, clen, stdout);
+                    pos += clen;
+                }
+                putchar('\n');
+            } else if (mode == 'b' || mode == 'c') {
                 size_t k;
                 for (k = 0; k < body; k++)
                     if (selected(&list, (long long)k + 1)) putchar(line[k]);

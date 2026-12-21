@@ -39,14 +39,15 @@ static struct mnt *read_mounts(size_t *count)
     int i;
     struct mnt *arr = NULL;
     size_t n = 0, cap = 0;
-    char line[8192];
+    char *line = NULL;
+    size_t linecap = 0;
 
     for (i = 0; paths[i]; i++) {
         fp = fopen(paths[i], "r");
         if (fp) break;
     }
     if (!fp) return NULL;
-    while (fgets(line, sizeof line, fp)) {
+    while (getline(&line, &linecap, fp) >= 0) {
         char *fields[4];
         char *p = line;
         int f;
@@ -71,6 +72,7 @@ static struct mnt *read_mounts(size_t *count)
         arr[n].dev = st.st_dev;
         n++;
     }
+    free(line);
     fclose(fp);
     *count = n;
     return arr;

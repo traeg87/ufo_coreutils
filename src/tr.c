@@ -2,7 +2,10 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <locale.h>
+#include <stdint.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -92,27 +95,36 @@ static int parse_set(const char *s, struct charset *cs)
                 if (r) cs_add(cs, (unsigned char)c);
             }
             p = end + 2;
-        } else if (p[0] == '[' && p[1] == '=' && p[3] == '=' && p[4] == ']') {
+        } else if (p[0] == '[' && p[1] == '=' && p[2] != '\0' && p[3] == '=' && p[4] == ']') {
             cs_add(cs, (unsigned char)p[2]);
             p += 5;
         } else if (p[0] == '[') {
             /* Repeat: [c*n] or [c*]. */
             const char *q = p + 1;
             unsigned char c;
-            long n = 0;
+            unsigned long long n = 0;
+            if (*q == '\0') {
+                cs_add(cs, '[');
+                p++;
+                continue;
+            }
             if (*q == '\\') {
-                const char *save = q;
                 c = parse_char(&q);
-                (void)save;
             } else {
                 c = (unsigned char)*q++;
             }
             if (*q == '*' && (q[1] == ']' || isdigit((unsigned char)q[1]))) {
                 q++;
                 if (isdigit((unsigned char)*q)) {
-                    while (isdigit((unsigned char)*q)) { n = n * 10 + (*q - '0'); q++; if (n > 1000000) return -1; }
+                    while (isdigit((unsigned char)*q)) {
+                        unsigned d = (unsigned)(*q - '0');
+                        if (n > (ULLONG_MAX - d) / 10) return -1;
+                        n = n * 10 + d;
+                        q++;
+                    }
                     if (*q != ']') return -1;
                     q++;
+                    if (n > (unsigned long long)SIZE_MAX - cs->n) return -1;
                     while (n-- > 0) cs_add(cs, c);
                 } else if (*q == ']') {
                     cs->has_pad = 1;
@@ -138,7 +150,7 @@ static int parse_set(const char *s, struct charset *cs)
                     }
                     p = q;
                 } else {
-                    cs_add(cs, c);
+                    return -1;
                 }
             } else {
                 cs_add(cs, c);
@@ -172,9 +184,13 @@ int main(int argc, char **argv)
     if (del && sq) {
         if (argc - i != 2) { cu_error(2, 0, "usage: tr -ds [-c] string1 string2"); return 2; }
         s1 = argv[i]; s2 = argv[i + 1];
-    } else if (del || sq) {
-        if (argc - i != 1) { cu_error(2, 0, "usage: tr [-cds] string1 [string2]"); return 2; }
+    } else if (del) {
+        if (argc - i != 1) { cu_error(2, 0, "usage: tr -d [-c] string1"); return 2; }
         s1 = argv[i];
+    } else if (sq) {
+        if (argc - i < 1 || argc - i > 2) { cu_error(2, 0, "usage: tr -s [-c] string1 [string2]"); return 2; }
+        s1 = argv[i];
+        if (argc - i == 2) s2 = argv[i + 1];
     } else {
         if (argc - i != 2) { cu_error(2, 0, "usage: tr [-cs] string1 string2"); return 2; }
         s1 = argv[i]; s2 = argv[i + 1];
@@ -184,7 +200,7 @@ int main(int argc, char **argv)
     memset(&b, 0, sizeof b);
     if (s2 && parse_set(s2, &b) != 0) { cu_error(2, 0, "invalid character set '%s'", s2); return 2; }
 
-    if (!del && !sq) {
+    if (!del && s2 != NULL) {
         unsigned char trans[256];
         unsigned char *seq1 = NULL;
         size_t n1 = 0, i2, len2;
@@ -223,11 +239,7 @@ int main(int argc, char **argv)
             memset(squeeze_set, 0, sizeof squeeze_set);
             if (sq) {
                 /* With translation, -s squeezes characters in SET2. */
-                if (comp) {
-                    for (i = 0; i < 256; i++) squeeze_set[i] = !b.present[i];
-                } else {
-                    for (i = 0; i < (int)b.n; i++) squeeze_set[b.v[i]] = 1;
-                }
+                for (i = 0; i < (int)b.n; i++) squeeze_set[b.v[i]] = 1;
             }
             while ((c = getchar()) != EOF) {
                 unsigned char t = trans[(unsigned char)c];
@@ -246,9 +258,13 @@ int main(int argc, char **argv)
             else { for (i = 0; i < (int)a.n; i++) ds[a.v[i]] = 1; }
         }
         if (sq) {
-            struct charset *src = del ? &b : &a;
-            if (comp) { for (i = 0; i < 256; i++) ss[i] = !src->present[i]; }
-            else { for (i = 0; i < (int)src->n; i++) ss[src->v[i]] = 1; }
+            if (del) {
+                for (i = 0; i < (int)b.n; i++) ss[b.v[i]] = 1;
+            } else if (comp) {
+                for (i = 0; i < 256; i++) ss[i] = !a.present[i];
+            } else {
+                for (i = 0; i < (int)a.n; i++) ss[a.v[i]] = 1;
+            }
         }
         while ((c = getchar()) != EOF) {
             unsigned char u = (unsigned char)c;

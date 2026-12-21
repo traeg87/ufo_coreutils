@@ -57,7 +57,10 @@ static int parse_touch_time(const char *s, struct timespec *ts)
     } else {
         return -1;
     }
-    if (mon < 1 || mon > 12 || day < 1 || day > 31 || hour > 23 || min > 59)
+    if (mon < 1 || mon > 12 || day < 1 ||
+        day > ((mon == 2 && ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0)) ? 29 :
+               (mon == 2 ? 28 : (mon == 4 || mon == 6 || mon == 9 || mon == 11) ? 30 : 31)) ||
+        hour > 23 || min > 59)
         return -1;
     memset(&tm, 0, sizeof tm);
     tm.tm_year = year - 1900;

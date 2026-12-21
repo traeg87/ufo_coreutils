@@ -15,6 +15,9 @@ check: all
 differential: all
 	@sh ./tests/differential.sh
 
+alibc:
+	@ALIBC_DIR="$(ALIBC_DIR)" sh ./build-alibc.sh
+
 clean:
 	rm -rf build
 
@@ -23,4 +26,4 @@ install: all
 	cp build/bin/* $(DESTDIR)$(PREFIX)/bin/
 	cp man/*.1 $(DESTDIR)$(MANDIR)/
 
-.PHONY: all check differential clean install
+.PHONY: all check differential alibc clean install

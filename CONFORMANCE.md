@@ -13,7 +13,7 @@ requirement-group traceability, not a sentence-by-sentence SHALL extraction.
   The same build is run in CI on Linux gcc/clang, 32-bit, arm64, musl,
   ASan/UBSan, macOS, FreeBSD, NetBSD, OpenBSD and big-endian s390x via qemu-user
   (see `.github/workflows/ci.yml`). All eleven CI jobs pass at the 1.0 release.
-- `tests/run.sh` passes 383/383 assertions. Every one of the 66 POSIX utilities
+- `tests/run.sh` passes 410/410 assertions. Every one of the 66 POSIX utilities
   plus `[` has direct tests (the pty checks for `tty`, `stty` and `nohup` run when
   `python3` is available; most `stty` coverage is there).
 - The tests cover:
@@ -96,9 +96,26 @@ requirement-group traceability, not a sentence-by-sentence SHALL extraction.
   permission cases that depend on special ACL or mount options.
 - The pty checks are skipped when `python3` is not installed; the fuzz harness is
   deterministic and not coverage-guided.
-- Local verification is Linux glibc/gcc only. CI builds and runs the harnesses on
-  the other platforms listed above; OpenBSD uses the direct `utmp.h` fallback in
-  `who` (no record-type data there).
+- Local verification covers Linux glibc/gcc, Linux glibc/clang, ASan/UBSan with
+  leak detection, musl (Alpine 3.20 container), and 32-bit Linux (Ubuntu 24.04
+  container with `-m32`). macOS, the BSDs, and the CI runners for them were not
+  run locally in this review; CI builds and runs the harnesses on the other
+  platforms listed above. OpenBSD uses the direct `utmp.h` fallback in `who`
+  (no record-type data there).
+- `who` was compared against `/var/run/utmp` and a copy of it for the default
+  output and all record/format options. Fedora's GNU `who` links with
+  `libsystemd` and adds systemd login sessions, so its default output differs
+  from the utmp file itself; our output matched the records read by
+  `getutxent`.
+- `cp -R` was checked on a synthetic root mounted as `/` in a bubblewrap mount
+  namespace (directories, hard links, FIFO, absolute/relative/dangling/cyclic
+  symlinks, odd names, 1200-level deep tree, writable and unreadable entries),
+  with the destination outside the walked tree for the clean-copy case. The
+  real host root was not copied. A destination inside the source tree is now
+  diagnosed before any copy starts.
+- `printf` large float precisions (`%.2147483647f`, `e`, `g`, and `%#g`,
+  including widths near `INT_MAX`) were streamed under `ulimit -v 262144` without
+  large allocation; small precisions matched GNU output, including `inf`/`nan`.
 - Differential comparison covers the listed cases, not every utility/option pair.
   Diagnostic wording is not claimed to match GNU or any other implementation
   (POSIX leaves wording unspecified).

@@ -34,9 +34,22 @@ make differential               # compare with host reference tools
 make install PREFIX=/usr/local  # install build/bin/* and man pages (supports DESTDIR)
 ```
 
+To build against the sibling alibc library (`../lib-c`):
+
+```sh
+sh ./build-alibc.sh                              # uses ../lib-c
+ALIBC_DIR=/path/to/lib-c sh ./build-alibc.sh     # or: make alibc ALIBC_DIR=/path/to/lib-c
+```
+
+The alibc build uses `compat/alibc_compat.h` and `compat/alibc_compat.c`. They map
+standard POSIX names to the `alibc_*` functions that alibc implements. APIs that
+alibc does not implement (stdio streams, stat details, passwd/group, utmp,
+statvfs, signals, termios, regex, locale/wchar, and time zones) stay with the
+system libc.
+
 ## Testing
 
-`tests/run.sh` is a POSIX `sh` smoke/regression suite (383 assertions). It uses
+`tests/run.sh` is a POSIX `sh` smoke/regression suite (410 assertions). It uses
 POSIX shell syntax and runs on the freshly built binaries in `build/bin/`. It covers
 all 66 POSIX utilities plus `[`: basic output, options, missing files, usage errors,
 write errors (`/dev/full`), permissions (skipped when root), SIGPIPE, NUL bytes,
@@ -64,7 +77,7 @@ make check
 ```
 
 Local verification on Fedora Linux (gcc 16.2.1, glibc): `WERROR=1 sh ./build.sh`,
-`sh tests/run.sh` (383/383), `sh tests/edge.sh` (62/62), `sh tests/fuzz.sh`
+`sh tests/run.sh` (410/410), `sh tests/edge.sh` (62/62), `sh tests/fuzz.sh`
 (434/434), `sh tests/traceability.sh` (67 utilities, 335 rows), and
 `sh tests/differential.sh` (129/129) pass. An ASan/UBSan build with leak detection
 also passes `tests/run.sh`. A separate local check read and seeked a 3 GiB sparse
@@ -138,7 +151,7 @@ docs/DIFFERENTIAL.md  host-tool comparison triage
 docs/PERFORMANCE.md   benchmark method and results
 EXTENSIONS.md    extensions policy and post-1.0 backlog
 man/             one manual page per utility
-tests/run.sh     POSIX sh smoke/regression suite (383 assertions)
+tests/run.sh     POSIX sh smoke/regression suite (410 assertions)
 tests/edge.sh    edge-case harness
 tests/fuzz.sh    deterministic parser fuzz harness
 tests/differential.sh  host-tool differential harness
