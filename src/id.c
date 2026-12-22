@@ -80,7 +80,7 @@ static void collect_groups(struct gid_list *l, gid_t rgid, gid_t egid,
 
 int main(int argc, char **argv)
 {
-    int opt, gflag = 0, Gflag = 0, uflag = 0, nflag = 0, rflag = 0;
+    int opt, gflag = 0, Gflag = 0, uflag = 0, nflag = 0, rflag = 0, zero = 0, Zflag = 0;
     const char *user = NULL;
     struct passwd *pw = NULL;
     uid_t ruid, euid_;
@@ -88,13 +88,15 @@ int main(int argc, char **argv)
     struct gid_list gl = { NULL, 0, 0 };
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "Ggnru")) != -1) {
+    while ((opt = getopt(argc, argv, "GgnruzZ")) != -1) {
         switch (opt) {
         case 'G': Gflag = 1; break;
         case 'g': gflag = 1; break;
         case 'n': nflag = 1; break;
         case 'r': rflag = 1; break;
         case 'u': uflag = 1; break;
+        case 'z': zero = 1; break;
+        case 'Z': Zflag = 1; break;
         default: return 2;
         }
     }
@@ -111,6 +113,24 @@ int main(int argc, char **argv)
         return 1;
     }
     if (optind < argc) user = argv[optind];
+    if (Zflag) {
+        FILE *fp;
+        char buf[4096];
+        size_t n;
+        if (user) {
+            cu_error(0, 0, "cannot print security context when user specified");
+            return 1;
+        }
+        fp = fopen("/proc/self/attr/current", "r");
+        if (!fp) { cu_error(0, errno, "/proc/self/attr/current"); return 1; }
+        n = fread(buf, 1, sizeof buf - 1, fp);
+        fclose(fp);
+        while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\0')) n--;
+        buf[n] = '\0';
+        fputs(buf, stdout);
+        putchar(zero ? '\0' : '\n');
+        return finish();
+    }
 
     if (user) {
         pw = getpwnam(user);
@@ -131,14 +151,14 @@ int main(int argc, char **argv)
         unsigned long v = (unsigned long)(rflag ? ruid : euid_);
         if (nflag) print_name_or_num(1, v);
         else printf("%lu", v);
-        putchar('\n');
+        putchar(zero ? '\0' : '\n');
         return finish();
     }
     if (gflag) {
         unsigned long v = (unsigned long)(rflag ? rgid : egid);
         if (nflag) print_name_or_num(0, v);
         else printf("%lu", v);
-        putchar('\n');
+        putchar(zero ? '\0' : '\n');
         return finish();
     }
     if (Gflag) {
@@ -149,7 +169,7 @@ int main(int argc, char **argv)
             if (nflag) print_name_or_num(0, (unsigned long)gl.v[i]);
             else printf("%lu", (unsigned long)gl.v[i]);
         }
-        putchar('\n');
+        putchar(zero ? '\0' : '\n');
         free(gl.v);
         return finish();
     }
@@ -181,7 +201,7 @@ int main(int argc, char **argv)
             putchar(')');
         }
     }
-    putchar('\n');
+    putchar(zero ? '\0' : '\n');
     free(gl.v);
     return finish();
 }

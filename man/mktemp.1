@@ -1,0 +1,13 @@
+.TH MKTEMP 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+mktemp \- make temporary file or directory
+.SH SYNOPSIS
+.B mktemp [option]... [template]
+.SH DESCRIPTION
+make temporary file or directory. This utility is common to GNU coreutils and the FreeBSD base system.
+.PP
+\fBOptions and operands:\fR -d, -q, -u, -t, -p DIR, --tmpdir[=DIR], --suffix=SUF; at least three trailing X.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/mktemp.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR mktemp (1)

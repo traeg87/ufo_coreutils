@@ -1,0 +1,13 @@
+.TH CHROOT 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+chroot \- run command or shell with root directory changed
+.SH SYNOPSIS
+.B chroot [option]... NEWROOT [COMMAND [ARG]...]
+.SH DESCRIPTION
+run command or shell with root directory changed. This utility is common to GNU coreutils and the FreeBSD base system.
+.PP
+\fBOptions and operands:\fR --userspec=USER:GROUP, --groups=LIST, --skip-chdir.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/chroot.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR chroot (1)

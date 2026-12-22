@@ -1,0 +1,11 @@
+.TH BASENC 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+basenc - encode or decode data in several base encodings
+.SH SYNOPSIS
+.B basenc [OPTION]... [FILE]
+.SH DESCRIPTION
+Encode or decode FILE, or standard input, using one selected base encoding.
+.PP
+Options and operands: --base64, --base64url, --base58, --base32, --base32hex, --base16, --base2msbf, --base2lsbf, --z85, -d/--decode, -i/--ignore-garbage, -w/--wrap=COLS, --help, --version. One optional file; - means standard input.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/basenc.md for the white-room specification and black-room triage notes.

@@ -1,0 +1,14 @@
+.TH B2SUM 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+b2sum - print or check BLAKE2b checksums
+.SH SYNOPSIS
+.B b2sum [-b] [-c] [-l bits] [--tag] [-t] [-z] [file]...
+.SH DESCRIPTION
+Print or check BLAKE2b (512-bit by default) checksums. With no file, or when file is -, read standard input.
+.PP
+Options and operands: -b/--binary, -c/--check, -l/--length=BITS, --tag, -t/--text, -z/--zero, --ignore-missing, --quiet, --status, --strict, --warn, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/b2sum.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR md5sum (1),
+.BR cksum (1)

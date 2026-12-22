@@ -163,19 +163,20 @@ static int parse_set(const char *s, struct charset *cs)
 
 int main(int argc, char **argv)
 {
-    int opt, comp = 0, del = 0, sq = 0;
+    int opt, comp = 0, del = 0, sq = 0, trunc = 0;
     const char *s1, *s2 = NULL;
     struct charset a, b;
     int status = 0;
     int i;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "cCds")) != -1) {
+    while ((opt = getopt(argc, argv, "cCdst")) != -1) {
         switch (opt) {
         case 'c':
         case 'C': comp = 1; break;
         case 'd': del = 1; break;
         case 's': sq = 1; break;
+        case 't': trunc = 1; break;
         default: return 2;
         }
     }
@@ -223,7 +224,9 @@ int main(int argc, char **argv)
         {
             unsigned char *seq2 = cu_xmalloc(len2 + n1 + 2);
             memcpy(seq2, b.v, len2);
-            if (b.has_pad) {
+            if (trunc) {
+                if (n1 > len2) n1 = len2;
+            } else if (b.has_pad) {
                 while (len2 < n1) seq2[len2++] = b.pad_char;
             } else if (len2 > 0 && len2 < n1) {
                 unsigned char last = seq2[len2 - 1];

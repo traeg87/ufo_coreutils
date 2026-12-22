@@ -70,8 +70,9 @@ static int parse_touch_time(const char *s, struct timespec *ts)
     tm.tm_min = min;
     tm.tm_sec = sec;
     tm.tm_isdst = -1;
+    errno = 0;
     ts->tv_sec = mktime(&tm);
-    if (ts->tv_sec == (time_t)-1) return -1;
+    if (ts->tv_sec == (time_t)-1 && errno != 0) return -1;
     ts->tv_nsec = 0;
     return 0;
 }
@@ -146,7 +147,10 @@ static int parse_iso_time(const char *s, struct timespec *ts)
 
     if (utc) {
         long long days = days_from_civil(year, mon, day);
-        ts->tv_sec = (time_t)(days * 86400LL + hour * 3600LL + min * 60LL + sec);
+        long long secs = days * 86400LL + hour * 3600LL + min * 60LL + sec;
+        time_t t = (time_t)secs;
+        if ((long long)t != secs) return -1;
+        ts->tv_sec = t;
     } else {
         struct tm tm;
         memset(&tm, 0, sizeof tm);
@@ -157,8 +161,9 @@ static int parse_iso_time(const char *s, struct timespec *ts)
         tm.tm_min = min;
         tm.tm_sec = sec;
         tm.tm_isdst = -1;
+        errno = 0;
         ts->tv_sec = mktime(&tm);
-        if (ts->tv_sec == (time_t)-1) return -1;
+        if (ts->tv_sec == (time_t)-1 && errno != 0) return -1;
     }
     ts->tv_nsec = nsec;
     return 0;
@@ -167,18 +172,19 @@ static int parse_iso_time(const char *s, struct timespec *ts)
 int main(int argc, char **argv)
 {
     int opt, status = 0, i;
-    int a_only = 0, m_only = 0, no_create = 0;
+    int a_only = 0, m_only = 0, no_create = 0, no_deref = 0;
     const char *ref_file = NULL, *time_str = NULL, *date_str = NULL;
-    struct timespec base[2];
+    struct timespec base[2] = {{0, 0}, {0, 0}};
     struct timespec now_ts;
     int have_base = 0;
     int do_atime, do_mtime;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "acmr:t:d:")) != -1) {
+    while ((opt = getopt(argc, argv, "achmr:t:d:")) != -1) {
         switch (opt) {
         case 'a': a_only = 1; break;
         case 'c': no_create = 1; break;
+        case 'h': no_deref = 1; break;
         case 'm': m_only = 1; break;
         case 'r': ref_file = optarg; time_str = NULL; date_str = NULL; break;
         case 't': time_str = optarg; ref_file = NULL; date_str = NULL; break;
@@ -231,19 +237,21 @@ int main(int argc, char **argv)
         if (!do_atime) {
             times[0].tv_sec = 0; times[0].tv_nsec = UTIME_OMIT;
         } else if (have_base) {
-            times[0] = base[0];
+            times[0].tv_sec = base[0].tv_sec;
+            times[0].tv_nsec = base[0].tv_nsec;
         } else {
             times[0].tv_sec = 0; times[0].tv_nsec = UTIME_NOW;
         }
         if (!do_mtime) {
             times[1].tv_sec = 0; times[1].tv_nsec = UTIME_OMIT;
         } else if (have_base) {
-            times[1] = base[1];
+            times[1].tv_sec = base[1].tv_sec;
+            times[1].tv_nsec = base[1].tv_nsec;
         } else {
             times[1].tv_sec = 0; times[1].tv_nsec = UTIME_NOW;
         }
         for (;;) {
-            if (utimensat(AT_FDCWD, argv[i], times, 0) == 0) break;
+            if (utimensat(AT_FDCWD, argv[i], times, no_deref ? AT_SYMLINK_NOFOLLOW : 0) == 0) break;
             if (errno == ENOENT && tries == 0) {
                 if (no_create) break;
                 {

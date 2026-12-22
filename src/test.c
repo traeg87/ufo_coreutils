@@ -1,6 +1,7 @@
 #include "cu.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -55,6 +56,7 @@ static int eval_unary(const char *op, const char *arg)
     if (strcmp(op, "-t") == 0) {
         long long fd;
         if (parse_integer(arg, &fd) != 0) return -1;
+        if (fd < 0 || fd > INT_MAX) return 0;
         return isatty((int)fd) ? 1 : 0;
     }
     if (strcmp(op, "-h") == 0 || strcmp(op, "-L") == 0) {

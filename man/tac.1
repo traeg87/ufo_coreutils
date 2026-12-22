@@ -1,0 +1,16 @@
+.TH TAC 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+tac \- concatenate and print files in reverse
+.SH SYNOPSIS
+.B tac [-b] [-r] [-s string] [file...]
+.SH DESCRIPTION
+Write each FILE to standard output, last record first. With no FILE, or when FILE is
+.BR - ,
+read standard input. Each file is processed separately.
+.PP
+\fBOptions and operands:\fR -b/--before attach the separator before the record; -r/--regex treat the separator as a POSIX basic regular expression; -s/--separator=STRING use STRING instead of newline.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/tac.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR cat (1),
+.BR rev (1)

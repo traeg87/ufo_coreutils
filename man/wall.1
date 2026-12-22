@@ -1,0 +1,13 @@
+.TH WALL 1 "December 22, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+wall \- write a message to all users
+.SH SYNOPSIS
+.B wall [\-n] [\-g group] [\-t timeout] [file | message]
+.SH DESCRIPTION
+Write a broadcast message to logged-in users. Options: -n no banner, -g group filter, -t timeout.
+.PP
+Options: -n, -g group, -t timeout, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/wall.md for the white-room specification and limits.
+.SH SEE ALSO
+.BR coreutils (1)

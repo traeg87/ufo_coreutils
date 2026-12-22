@@ -49,7 +49,7 @@ CI jobs pass with the triage skips listed below.
 | `sort` collation | Non-C locales delegate to libc; host and ours can order differently under some locales. | Differential runs use `LC_ALL=C`; locale behavior is delegated to libc per `PLAN.md`. |
 | `date` current time / setting | Reading the clock is time-dependent; setting the clock needs privilege. | Only deterministic `TZ` offset fields are compared; clock setting is not tested. |
 | `who`, `df`, `stty`, pty output | Depends on system utmp/disk/terminal state. | Covered by smoke assertions, pty helper in `tests/run.sh`, and checklists; not compared with host output. |
-| GNU extensions | `env -u`, `uniq -i/-D`, `split -n`, `date -d`, `ls --color`, long options, and similar are not implemented. | Out of scope for 1.0; see `EXTENSIONS.md`. |
+| GNU extensions | Some GNU extensions and long options are implemented; remaining gaps and accepted differences are listed in `docs/extra/DIFFERENTIAL.md` and `EXTENSIONS.md`. | Documented per feature; compare only the covered cases. |
 | Diagnostics | Error message text and wording differ. | POSIX leaves wording unspecified; only exit status is compared. |
 | Cross-arch emulation | Under qemu-user, `uname -m` reports the emulated target (`s390x`) while the host reference reports the host (`x86_64`). | Environment-dependent; the s390x CI job does not run the differential script. |
 

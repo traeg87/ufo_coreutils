@@ -1,0 +1,13 @@
+.TH CHCON 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+chcon - change SELinux file context
+.SH SYNOPSIS
+.B chcon [OPTION]... CONTEXT FILE...
+.br
+.B chcon [OPTION]... -u USER -r ROLE -t TYPE -l RANGE FILE...
+.SH DESCRIPTION
+Change the SELinux security context of each FILE. With --reference copy the context from another file.
+.PP
+Options and operands: --dereference, -h/--no-dereference, -u/--user, -r/--role, -t/--type, -l/--range, --reference=RFILE, -R/--recursive, -v/--verbose, -H, -L, -P, --preserve-root, --no-preserve-root, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/chcon.md for the white-room specification and black-room triage notes.

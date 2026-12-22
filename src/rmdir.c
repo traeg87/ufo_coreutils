@@ -5,6 +5,8 @@
 #include <string.h>
 #include <unistd.h>
 
+static int verbose_flag;
+
 static int remove_parents(const char *arg)
 {
     char *p = cu_xstrdup(arg);
@@ -17,6 +19,7 @@ static int remove_parents(const char *arg)
             free(p);
             return -1;
         }
+        if (verbose_flag) printf("rmdir: removing directory, '%s'\n", p);
         while (len > 1 && p[len - 1] == '/') p[--len] = '\0';
         {
             char *slash = strrchr(p, '/');
@@ -39,9 +42,10 @@ int main(int argc, char **argv)
     int i;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "p")) != -1) {
+    while ((opt = getopt(argc, argv, "pv")) != -1) {
         switch (opt) {
         case 'p': parents = 1; break;
+        case 'v': verbose_flag = 1; break;
         default: return 2;
         }
     }
@@ -55,6 +59,8 @@ int main(int argc, char **argv)
         } else if (rmdir(argv[i]) != 0) {
             cu_error(0, errno, "failed to remove '%s'", argv[i]);
             status = 1;
+        } else if (verbose_flag) {
+            printf("rmdir: removing directory, '%s'\n", argv[i]);
         }
     }
     return status;

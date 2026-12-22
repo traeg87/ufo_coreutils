@@ -13,6 +13,7 @@
 struct otype {
     char kind;
     int size;
+    int z;
 };
 
 static struct otype *types;
@@ -48,6 +49,7 @@ static int add_type(char kind, int size)
     }
     types[ntypes].kind = kind;
     types[ntypes].size = size;
+    types[ntypes].z = 0;
     ntypes++;
     return 0;
 }
@@ -68,6 +70,7 @@ static int parse_type_string(const char *s)
             }
         }
         if (add_type(kind, size) != 0) return -1;
+        if (*p == 'z') { types[ntypes - 1].z = 1; p++; }
     }
     return 0;
 }
@@ -156,19 +159,34 @@ static uint64_t load_uint(const unsigned char *p, size_t size)
     }
 }
 
-static void print_field(const struct otype *t, const unsigned char *data, size_t avail, size_t off)
+static int normal_field_width(const struct otype *t)
+{
+    static const int uw[4] = { 3, 5, 10, 20 };
+    static const int dw[4] = { 4, 6, 11, 20 };
+    int idx = t->size == 1 ? 0 : t->size == 2 ? 1 : t->size == 4 ? 2 : 3;
+    if (t->kind == 'c' || t->kind == 'a') return 4;
+    if (t->kind == 'f') return t->size == 4 ? 16 : 25;
+    if (t->kind == 'x') return 1 + 2 * t->size;
+    if (t->kind == 'o') return 1 + (8 * t->size + 2) / 3;
+    if (t->kind == 'u') return 1 + uw[idx];
+    return 1 + dw[idx];
+}
+
+static void print_field(const struct otype *t, const unsigned char *data, size_t avail,
+                        size_t off, int field_w)
 {
     unsigned char tmp[8];
+    char buf[128];
     memset(tmp, 0, sizeof tmp);
     {
         size_t n = (off < avail) ? (avail - off) : 0;
         if (n > (size_t)t->size) n = (size_t)t->size;
         memcpy(tmp, data + off, n);
     }
+    buf[0] = '\0';
     if (t->kind == 'c') {
         unsigned char c = tmp[0];
         const char *esc = NULL;
-        char buf[16];
         switch (c) {
         case '\0': esc = "\\0"; break;
         case '\a': esc = "\\a"; break;
@@ -183,37 +201,53 @@ static void print_field(const struct otype *t, const unsigned char *data, size_t
         if (esc) snprintf(buf, sizeof buf, "%3s", esc);
         else if (c >= 0x20 && c < 0x7f) snprintf(buf, sizeof buf, "%3c", c);
         else snprintf(buf, sizeof buf, "%03o", c);
-        printf(" %s", buf);
     } else if (t->kind == 'a') {
-        unsigned char c = tmp[0];
-        char buf[16];
+        unsigned char c = tmp[0] & 0x7f;
         if (c < 32) snprintf(buf, sizeof buf, "%3s", ascii_names[c]);
         else if (c == 32) snprintf(buf, sizeof buf, "%3s", "sp");
         else if (c == 127) snprintf(buf, sizeof buf, "%3s", "del");
-        else if (c >= 33 && c < 127) snprintf(buf, sizeof buf, "%3c", c);
-        else snprintf(buf, sizeof buf, "%03o", c);
-        printf(" %s", buf);
+        else snprintf(buf, sizeof buf, "%3c", c);
     } else if (t->kind == 'f') {
         if (t->size == 4) {
-            float f;
+            float f, back;
+            int p;
             memcpy(&f, tmp, 4);
-            printf(" %15.7e", (double)f);
+            snprintf(buf, sizeof buf, "%g", (double)f);
+            for (p = 1; p <= 9; p++) {
+                char candidate[64];
+                snprintf(candidate, sizeof candidate, "%.*g", p, (double)f);
+                back = strtof(candidate, NULL);
+                if (memcmp(&back, &f, sizeof f) == 0) {
+                    snprintf(buf, sizeof buf, "%s", candidate);
+                    break;
+                }
+            }
         } else {
-            double d;
+            double d, back;
+            int p;
             memcpy(&d, tmp, 8);
-            printf(" %23.14e", d);
+            snprintf(buf, sizeof buf, "%g", d);
+            for (p = 1; p <= 17; p++) {
+                char candidate[64];
+                snprintf(candidate, sizeof candidate, "%.*g", p, d);
+                back = strtod(candidate, NULL);
+                if (memcmp(&back, &d, sizeof d) == 0) {
+                    snprintf(buf, sizeof buf, "%s", candidate);
+                    break;
+                }
+            }
         }
     } else {
         uint64_t v = load_uint(tmp, (size_t)t->size);
         if (t->kind == 'x') {
-            printf(" %0*" PRIx64, 2 * t->size, v);
+            snprintf(buf, sizeof buf, "%0*" PRIx64, 2 * t->size, v);
         } else if (t->kind == 'o') {
             int w = (8 * t->size + 2) / 3;
-            printf(" %0*" PRIo64, w, v);
+            snprintf(buf, sizeof buf, "%0*" PRIo64, w, v);
         } else if (t->kind == 'u') {
             static const int widths[4] = { 3, 5, 10, 20 };
             int w = widths[t->size == 1 ? 0 : t->size == 2 ? 1 : t->size == 4 ? 2 : 3];
-            printf(" %*" PRIu64, w, v);
+            snprintf(buf, sizeof buf, "%*" PRIu64, w, v);
         } else {
             int64_t sv;
             static const int widths[4] = { 4, 6, 11, 20 };
@@ -226,9 +260,10 @@ static void print_field(const struct otype *t, const unsigned char *data, size_t
                     sv = (int64_t)(v | ~mask);
                 }
             }
-            printf(" %*" PRId64, w, sv);
+            snprintf(buf, sizeof buf, "%*" PRId64, w, sv);
         }
     }
+    printf(" %*s", field_w - 1, buf);
 }
 
 struct reader {
@@ -290,6 +325,8 @@ int main(int argc, char **argv)
     int opt;
     unsigned long long skip = 0, limit = (unsigned long long)-1;
     size_t bsize = 16;
+    int strings_mode = 0;
+    unsigned long long min_str = 3;
     struct reader r;
     unsigned char *block, *prev;
     size_t prevlen = 0, blen, t;
@@ -298,8 +335,19 @@ int main(int argc, char **argv)
     size_t nfiles;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "A:j:N:t:w:vaibcdosxf")) != -1) {
+    while ((opt = getopt(argc, argv, "A:j:N:t:w:vaibcdosxfTQ::")) != -1) {
         switch (opt) {
+        case 'T': break;
+        case 'Q':
+            strings_mode = 1;
+            if (optarg) {
+                if (parse_count(optarg, &min_str) != 0) {
+                    cu_error(2, 0, "invalid string length '%s'", optarg);
+                    free(types);
+                    return 2;
+                }
+            }
+            break;
         case 'A':
             modern_opts = 1;
             if (strlen(optarg) != 1 || !strchr("doxn", optarg[0])) {
@@ -349,8 +397,60 @@ int main(int argc, char **argv)
         case 'x': add_type('x', 2); break;
         case 'i': add_type('d', 2); break;
         case 'f': add_type('f', 4); break;
-        default: free(types); return 2;
+        default: free(types); return 1;
         }
+    }
+    if (strings_mode) {
+        size_t fi;
+        unsigned long long off = 0;
+        char *sbuf = NULL;
+        size_t slen = 0, scap = 0;
+        int sfd;
+        if (ntypes > 0) {
+            cu_error(2, 0, "no type may be specified when dumping strings");
+            free(types);
+            return 2;
+        }
+        for (fi = 0; fi <= (size_t)(argc - optind); fi++) {
+            const char *path = fi < (size_t)(argc - optind) ? argv[optind + (int)fi] : "-";
+            if (strcmp(path, "-") == 0) sfd = STDIN_FILENO;
+            else {
+                sfd = open(path, O_RDONLY);
+                if (sfd < 0) { cu_error(0, errno, "%s", path); status = 1; continue; }
+            }
+            for (;;) {
+                unsigned char c;
+                ssize_t nr = read(sfd, &c, 1);
+                if (nr < 0) {
+                    if (errno == EINTR) continue;
+                    cu_error(0, errno, "read error");
+                    status = 1;
+                    break;
+                }
+                if (nr == 0) break;
+                if (c >= 0x20 && c < 0x7f) {
+                    if (slen == scap) {
+                        scap = scap ? scap * 2 : 128;
+                        sbuf = cu_xrealloc(sbuf, scap);
+                    }
+                    sbuf[slen++] = (char)c;
+                } else if (c == 0) {
+                    if (slen >= (size_t)min_str) {
+                        printf("%07llo ", off - (unsigned long long)slen);
+                        fwrite(sbuf, 1, slen, stdout);
+                        putchar('\n');
+                    }
+                    slen = 0;
+                } else {
+                    slen = 0;
+                }
+                off++;
+            }
+            if (sfd != STDIN_FILENO) close(sfd);
+        }
+        free(sbuf);
+        free(types);
+        return status;
     }
     if (ntypes == 0) add_type('o', 2);
     nfiles = (size_t)(argc - optind);
@@ -423,19 +523,47 @@ int main(int argc, char **argv)
         starred = 0;
         memcpy(prev, block, blen);
         prevlen = blen;
-        for (t = 0; t < ntypes; t++) {
-            const struct otype *ty = &types[t];
-            size_t off;
-            if (t == 0) {
-                if (addr_base != 'n') {
-                    print_addr(total, addr_width(), 0);
-                }
-            } else {
-                if (addr_base != 'n') print_addr(total, addr_width(), 1);
+        {
+            size_t max_total = 0;
+            size_t *nf = cu_xmalloc(ntypes * sizeof *nf);
+            for (t = 0; t < ntypes; t++) {
+                size_t sz = (size_t)types[t].size;
+                size_t n = (bsize + sz - 1) / sz;
+                size_t tot = n * (size_t)normal_field_width(&types[t]);
+                nf[t] = n;
+                if (tot > max_total) max_total = tot;
             }
-            for (off = 0; off < blen; off += (size_t)ty->size)
-                print_field(ty, block, blen, off);
-            putchar('\n');
+            for (t = 0; t < ntypes; t++) {
+                const struct otype *ty = &types[t];
+                size_t off, j = 0;
+                size_t nfull = nf[t] ? nf[t] : 1;
+                size_t col = (addr_base == 'n' ? 0 : (size_t)addr_width());
+                if (t == 0) {
+                    if (addr_base != 'n') print_addr(total, addr_width(), 0);
+                } else {
+                    if (addr_base != 'n') print_addr(total, addr_width(), 1);
+                }
+                for (off = 0; off < blen; off += (size_t)ty->size, j++) {
+                    size_t a = ((j + 1) * max_total + nfull - 1) / nfull;
+                    size_t b = (j * max_total + nfull - 1) / nfull;
+                    int fw = (int)(a - b);
+                    if (fw < normal_field_width(ty)) fw = normal_field_width(ty);
+                    print_field(ty, block, blen, off, fw);
+                    col += (size_t)fw;
+                }
+                if (ty->z) {
+                    size_t target = (addr_base == 'n' ? 0 : (size_t)addr_width()) + max_total + 2;
+                    while (col < target) { putchar(' '); col++; }
+                    putchar('>');
+                    for (off = 0; off < blen; off++) {
+                        unsigned char c = block[off];
+                        putchar((c >= 0x20 && c < 0x7f) ? (int)c : '.');
+                    }
+                    putchar('<');
+                }
+                putchar('\n');
+            }
+            free(nf);
         }
         total += blen;
     }

@@ -8,13 +8,50 @@
 struct node {
     char *name;
     int indeg;
-    int emitted;
     int *adj;
     size_t nadj, cap;
 };
 
 static struct node *nodes;
 static size_t nnodes, cap_nodes;
+
+/* Min-heap of zero-indegree node indexes, smallest index first. */
+static size_t *heap;
+static size_t hlen, hcap;
+
+static void heap_push(size_t v)
+{
+    size_t i;
+    if (hlen == hcap) {
+        hcap = hcap ? hcap * 2 : 64;
+        heap = cu_xrealloc(heap, hcap * sizeof *heap);
+    }
+    i = hlen++;
+    while (i > 0) {
+        size_t p = (i - 1) / 2;
+        if (heap[p] <= v) break;
+        heap[i] = heap[p];
+        i = p;
+    }
+    heap[i] = v;
+}
+
+static size_t heap_pop(void)
+{
+    size_t top = heap[0];
+    size_t last = heap[--hlen];
+    size_t i = 0;
+    for (;;) {
+        size_t c = 2 * i + 1;
+        if (c >= hlen) break;
+        if (c + 1 < hlen && heap[c + 1] < heap[c]) c++;
+        if (last <= heap[c]) break;
+        heap[i] = heap[c];
+        i = c;
+    }
+    heap[i] = last;
+    return top;
+}
 
 static size_t intern(const char *s)
 {
@@ -102,31 +139,27 @@ int main(int argc, char **argv)
     } else {
         for (k = 0; k < ntok; k += 2)
             add_edge(intern(tokens[k]), intern(tokens[k + 1]));
+        for (k = 0; k < nnodes; k++)
+            if (nodes[k].indeg == 0) heap_push(k);
         while (emitted < nnodes) {
-            size_t pick = nnodes;
-            for (k = 0; k < nnodes; k++) {
-                if (!nodes[k].emitted && nodes[k].indeg == 0) {
-                    pick = k;
-                    break;
-                }
-            }
-            if (pick == nnodes) {
+            size_t pick, e;
+            if (hlen == 0) {
                 cu_error(0, 0, "cycle in data");
                 status = 1;
                 break;
             }
-            nodes[pick].emitted = 1;
+            pick = heap_pop();
             emitted++;
             puts(nodes[pick].name);
-            {
-                size_t e;
-                for (e = 0; e < nodes[pick].nadj; e++)
-                    nodes[nodes[pick].adj[e]].indeg--;
+            for (e = 0; e < nodes[pick].nadj; e++) {
+                size_t dep = (size_t)nodes[pick].adj[e];
+                if (--nodes[dep].indeg == 0) heap_push(dep);
             }
         }
     }
     for (k = 0; k < ntok; k++) free(tokens[k]);
     free(tokens);
+    free(heap);
     if ((fflush(stdout) != 0 || ferror(stdout))) {
         cu_error(0, errno, "write error");
         status = 1;

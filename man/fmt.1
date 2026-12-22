@@ -1,0 +1,13 @@
+.TH FMT 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+fmt \- simple text formatter
+.SH SYNOPSIS
+.B fmt [-c] [-g goal] [-p prefix] [-s] [-t] [-u] [-w width] [file...]
+.SH DESCRIPTION
+simple text formatter. It balances lines with the GNU fmt cost model and tie order. This utility is common to GNU coreutils and the FreeBSD base system.
+.PP
+\fBOptions and operands:\fR -w width (0 puts one word per line), -g goal (default 14/15 of width; goal + 10 width if -w is absent), -s split only, -p prefix, -c crown margin, -t tagged paragraph, -u uniform spacing.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/fmt.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR fmt (1)

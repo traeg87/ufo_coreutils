@@ -1,0 +1,13 @@
+.TH COL 1 "December 22, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+col \- filter reverse line feeds from input
+.SH SYNOPSIS
+.B col [\-bfphx] [\-l num]
+.SH DESCRIPTION
+Filter reverse line feeds and control characters. Options: -b no backspaces, -f permit forward half-line feeds, -p pass unknown controls, -h convert spaces to tabs, -x convert tabs to spaces, -l lines buffer size.
+.PP
+Options: -b, -f, -p, -h, -x, -l num, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/col.md for the white-room specification and limits.
+.SH SEE ALSO
+.BR coreutils (1)

@@ -1,0 +1,13 @@
+.TH COLUMN 1 "December 22, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+column \- columnate lists
+.SH SYNOPSIS
+.B column [\-t] [\-s sep] [\-o sep] [\-c width] [\-x] [file]
+.SH DESCRIPTION
+Format input into columns. With -t, split rows into a table and pad columns. Options: -t table, -s input separator, -o output separator, -c width, -x fill rows, -L keep empty lines.
+.PP
+Options: -t, -s sep, -o sep, -c width, -x, -L, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/column.md for the white-room specification and limits.
+.SH SEE ALSO
+.BR coreutils (1)

@@ -2,12 +2,15 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
+
+static int stty_fd = STDIN_FILENO;
 
 struct bool_opt {
     const char *name;
@@ -131,7 +134,7 @@ static void print_all(struct termios *t)
 #ifdef TIOCGWINSZ
     {
         struct winsize ws;
-        if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) == 0)
+        if (ioctl(stty_fd, TIOCGWINSZ, &ws) == 0)
             printf(" rows %u; columns %u;", (unsigned)ws.ws_row, (unsigned)ws.ws_col);
     }
 #endif
@@ -185,7 +188,7 @@ static void print_g(struct termios *t)
 #ifdef TIOCGWINSZ
     {
         struct winsize ws;
-        if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) == 0 &&
+        if (ioctl(stty_fd, TIOCGWINSZ, &ws) == 0 &&
             (ws.ws_row != 0 || ws.ws_col != 0))
             printf("rows %u cols %u ", (unsigned)ws.ws_row, (unsigned)ws.ws_col);
     }
@@ -364,10 +367,10 @@ static int apply_token(char **toks, int ntoks, int *pos, struct termios *t, int 
         } else {
 #ifdef TIOCSWINSZ
             struct winsize ws;
-            if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) != 0) { cu_error(0, errno, "cannot get window size"); return -1; }
+            if (ioctl(stty_fd, TIOCGWINSZ, &ws) != 0) { cu_error(0, errno, "cannot get window size"); return -1; }
             if (strcmp(name, "rows") == 0) ws.ws_row = (unsigned short)n;
             else ws.ws_col = (unsigned short)n;
-            if (ioctl(STDIN_FILENO, TIOCSWINSZ, &ws) != 0) { cu_error(0, errno, "cannot set window size"); return -1; }
+            if (ioctl(stty_fd, TIOCSWINSZ, &ws) != 0) { cu_error(0, errno, "cannot set window size"); return -1; }
 #else
             (void)n;
             cu_error(0, 0, "window size not supported");
@@ -396,18 +399,42 @@ int main(int argc, char **argv)
 {
     int show_all = 0, show_g = 0, had_ops;
     int i, rc = 0, changed = 0;
+    int posix;
     struct termios t;
 
     cu_init(argv[0]);
+    posix = strcmp(cu_profile_name(), "posix") == 0;
     i = 1;
     while (i < argc) {
-        if (strcmp(argv[i], "-a") == 0) { show_all = 1; i++; }
-        else if (strcmp(argv[i], "-g") == 0) { show_g = 1; i++; }
+        if (posix && argv[i][0] == '-' && argv[i][1] == '-') {
+            cu_error(1, 0, "unrecognized option '%s'", argv[i]);
+            return 1;
+        }
+        if (strcmp(argv[i], "-a") == 0 || (!posix && strcmp(argv[i], "--all") == 0)) { show_all = 1; i++; }
+        else if (strcmp(argv[i], "-g") == 0 || (!posix && strcmp(argv[i], "--save") == 0)) { show_g = 1; i++; }
+        else if (!posix && (strcmp(argv[i], "-F") == 0 || strcmp(argv[i], "--file") == 0)) {
+            int fd;
+            if (i + 1 >= argc) { cu_error(1, 0, "option '%s' requires an argument", argv[i]); return 1; }
+            fd = open(argv[i + 1], O_RDONLY | O_NONBLOCK);
+            if (fd < 0) { cu_error(1, errno, "%s", argv[i + 1]); return 1; }
+            stty_fd = fd;
+            i += 2;
+        }
+        else if (!posix && strncmp(argv[i], "--file=", 7) == 0) {
+            int fd = open(argv[i] + 7, O_RDONLY | O_NONBLOCK);
+            if (fd < 0) { cu_error(1, errno, "%s", argv[i] + 7); return 1; }
+            stty_fd = fd;
+            i++;
+        }
         else if (strcmp(argv[i], "--") == 0) { i++; break; }
         else break;
     }
     had_ops = (i < argc);
-    if (tcgetattr(STDIN_FILENO, &t) != 0) {
+    if (show_all && show_g) {
+        cu_error(1, 0, "-a and -g are mutually exclusive");
+        return 1;
+    }
+    if (tcgetattr(stty_fd, &t) != 0) {
         cu_error(1, errno, "standard input");
         return 1;
     }
@@ -443,7 +470,7 @@ int main(int argc, char **argv)
         free(all);
     }
     if (changed) {
-        if (tcsetattr(STDIN_FILENO, TCSADRAIN, &t) != 0) {
+        if (tcsetattr(stty_fd, TCSADRAIN, &t) != 0) {
             cu_error(1, errno, "standard input");
             return 1;
         }

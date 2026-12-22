@@ -1,0 +1,11 @@
+.TH FACTOR 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+factor - print prime factors
+.SH SYNOPSIS
+.B factor [-h] [number]...
+.SH DESCRIPTION
+Print the prime factors of each specified nonnegative integer up to 2^64-1. With no number operands, read whitespace-separated numbers from standard input.
+.PP
+Options and operands: -h/--exponents print repeated factors as p^e when e is above one; --help; --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/factor.md for the white-room specification and black-room triage notes.

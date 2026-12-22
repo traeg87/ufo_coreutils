@@ -4,7 +4,7 @@
 
 set -u
 ROOT=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-BIN=$ROOT/build/bin
+BIN=${CU_BIN:-$ROOT/build/bin}
 TMPBASE=${TMPDIR:-/tmp}
 while [ "$TMPBASE" != "/" ] && [ "${TMPBASE%/}" != "$TMPBASE" ]; do
     TMPBASE=${TMPBASE%/}

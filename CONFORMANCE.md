@@ -8,14 +8,17 @@ requirement-group traceability, not a sentence-by-sentence SHALL extraction.
 
 ## What was checked
 
-- All 67 executables build with `-std=c17 -Wall -Wextra -Wpedantic -Werror` under
+- All 117 executables build with `-std=c17 -Wall -Wextra -Wpedantic -Werror` under
   `_POSIX_C_SOURCE=202405L _XOPEN_SOURCE=800` on Fedora Linux (gcc 16.2.1, glibc).
   The same build is run in CI on Linux gcc/clang, 32-bit, arm64, musl,
   ASan/UBSan, macOS, FreeBSD, NetBSD, OpenBSD and big-endian s390x via qemu-user
   (see `.github/workflows/ci.yml`). All eleven CI jobs pass at the 1.0 release.
-- `tests/run.sh` passes 410/410 assertions. Every one of the 66 POSIX utilities
+- `tests/run.sh` passes 440/440 assertions. Every one of the 66 POSIX utilities
   plus `[` has direct tests (the pty checks for `tty`, `stty` and `nohup` run when
-  `python3` is available; most `stty` coverage is there).
+  `python3` is available; most `stty` coverage is there). Extra and BSD-profile
+  utilities have additional suites: `tests/extra.sh` (105), `tests/dropin.sh`
+  (348 GNU, 346 BSD), `tests/profile.sh` (4 GNU, 13 BSD), and
+  `tests/extra-diff.sh` (276 passed, 5 skipped).
 - The tests cover:
   - basics: `true`, `false`, `echo`, `printf`, `pwd`, `basename`, `dirname`,
     `uname`, `id`, `env`, `timeout`;
@@ -62,10 +65,11 @@ requirement-group traceability, not a sentence-by-sentence SHALL extraction.
   `pr`, `who`, `fold -s`, and `touch -d`.
 - `tty`, `stty -a`, `stty -g` save/restore, separate `stty` operands, and `nohup`
   with a terminal were checked on a pseudo-terminal via a Python pty helper.
-- `tests/edge.sh` passes 62/62: empty and no-newline inputs, `--` and dash names,
+- `tests/edge.sh` passes 90/90: empty and no-newline inputs, `--` and dash names,
   invalid numbers, closed stdin/stdout, a 200 KB line, hard links, FIFOs including
-  `tail -f`, a 250-level directory tree, `RLIMIT_FSIZE` write failures, and unset
-  environment variables.
+  `tail -f`, deep directory trees, `RLIMIT_FSIZE` write failures, sparse and
+  8 MiB streams, broken pipes, `/dev/full` writes, permission errors, blocked
+  FIFO reads with `timeout`, and unset environment variables.
 - `tests/fuzz.sh` passes 434/434: deterministic malformed arguments for mode
   strings, `dd` operands, `od` formats/counts, `date` formats, `test`/`expr`,
   `tr`, `sort -k`, `split`, `csplit`, `pr`, `nl`, `head`, `cut`, and `expand`.
@@ -73,19 +77,22 @@ requirement-group traceability, not a sentence-by-sentence SHALL extraction.
 - `tests/differential.sh` passes 129/129 locally against GNU coreutils 9.10.
   `docs/DIFFERENTIAL.md` lists the compared cases and every triaged difference.
   CI runs it on the platform's host tools where enabled.
-- `tests/traceability.sh` passes: 67 utility checklists, 335 requirement-group
+- `tests/traceability.sh` passes: 117 utility checklists, 585 requirement-group
   rows, no build-only placeholders, and a manual page for each utility.
-- `man/` has 67 roff manual pages generated from the checklists; all pages pass
+- `tests/package.sh` passes 355 checks for 117 installed programs, the `[`
+  alias, `libstdbuf.so`, 117 manual pages, and stale-file checks.
+- `man/` has 117 roff manual pages generated from the checklists; all pages pass
   `groff -man` parsing. `make install` installs both binaries and manual pages.
 - `docs/PERFORMANCE.md` records the streaming-path pass. `split -l` was changed
   from one write per line to a 64 KiB output buffer (about 22x slower than the
-  host before, about 1.6x after on the 32 MiB test); zero counts are now rejected.
+  host before, about 1.34x in the repeat 32 MiB test); zero counts are now
+  rejected. All measured paths stay below the 2x target.
 - `EXTENSIONS.md` documents the extensions policy and post-1.0 backlog.
 
 ## What is not verified
 
 - `docs/conformance/<utility>.md` and `tests/traceability.sh` verify
-  requirement-group traceability for all 67 utilities (335 rows). They are not a
+  requirement-group traceability for all 117 utilities (585 rows). They are not a
   sentence-by-sentence SHALL traceability matrix, and every normative sentence is
   not individually mapped to a test.
 - Every option combination and every POSIX edge condition is not exhaustively
@@ -127,7 +134,9 @@ See `docs/DECISIONS.md` for the full list. Summary:
 - Options are POSIX-style: option parsing stops at the first non-option operand
   (`getopt`), as permitted for utilities whose synopsis lists options first.
 - Output diagnostics are our own wording, prefixed with the invoked command name.
-- GNU-only extensions are not implemented.
+- GNU-only extensions and long options are implemented where documented in
+  `docs/PLAN-DROPIN.md`, `EXTENSIONS.md`, and `docs/extra/DIFFERENTIAL.md`;
+  accepted limits remain listed there.
 - `du` defaults to 512-byte blocks as POSIX requires; `-k` uses 1024-byte blocks.
 - `ls -l` prints a `total` line (in 512-byte units, or 1024 with `-k`) before
   directory contents.

@@ -5,12 +5,25 @@
 #include <locale.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 struct line {
     char *buf;
     char **f;
     int nf;
+};
+
+struct src {
+    FILE *fp;
+    const char *name;
+    int is_stdin;
+    char *readbuf;
+    size_t cap;
+    int eof;
+    int err;
+    struct line cur;
+    int have;
 };
 
 struct outspec {
@@ -25,6 +38,13 @@ static const char *empty_str = "";
 static struct outspec *outs;
 static size_t nouts, cap_outs;
 static int have_out;
+static int ignore_case, zero_term;
+
+static int key_cmp(const char *a, const char *b)
+{
+    if (ignore_case) return strcasecmp(a, b);
+    return strcoll(a, b);
+}
 
 static void split_line(struct line *ln, char *buf)
 {
@@ -57,49 +77,64 @@ static void split_line(struct line *ln, char *buf)
     }
 }
 
+static void free_line(struct line *ln)
+{
+    free(ln->f);
+    free(ln->buf);
+    ln->f = NULL;
+    ln->buf = NULL;
+    ln->nf = 0;
+}
+
 static const char *get_field(const struct line *ln, long long idx)
 {
     if (idx >= 1 && idx <= ln->nf) return ln->f[idx - 1];
     return NULL;
 }
 
-static int read_all(const char *path, struct line **out, size_t *n)
+static int src_next(struct src *s)
 {
-    FILE *fp;
-    char *line = NULL;
-    size_t cap = 0;
     ssize_t len;
-    size_t cnt = 0, arrcap = 0;
-    struct line *arr = NULL;
-    int is_stdin = (strcmp(path, "-") == 0);
-
-    if (is_stdin) fp = stdin;
-    else {
-        fp = fopen(path, "r");
-        if (!fp) { cu_error(0, errno, "%s", path); return -1; }
-    }
-    while ((len = getline(&line, &cap, fp)) >= 0) {
-        char *copy;
-        if (len > 0 && line[len - 1] == '\n') len--;
-        copy = cu_xstrndup(line, (size_t)len);
-        if (cnt == arrcap) {
-            arrcap = arrcap ? arrcap * 2 : 256;
-            arr = cu_xrealloc(arr, arrcap * sizeof *arr);
+    char *copy;
+    free_line(&s->cur);
+    s->have = 0;
+    if (s->eof) return 0;
+    len = getdelim(&s->readbuf, &s->cap, zero_term ? '\0' : '\n', s->fp);
+    if (len < 0) {
+        if (ferror(s->fp)) {
+            cu_error(0, errno, "%s: read error",
+                     s->is_stdin ? "standard input" : s->name);
+            s->err = 1;
         }
-        split_line(&arr[cnt], copy);
-        cnt++;
+        s->eof = 1;
+        return 0;
     }
-    if (ferror(fp)) {
-        cu_error(0, errno, "%s: read error", is_stdin ? "standard input" : path);
-        free(line);
-        if (!is_stdin) fclose(fp);
-        return -1;
+    if (len > 0 && s->readbuf[len - 1] == (zero_term ? '\0' : '\n')) len--;
+    copy = cu_xstrndup(s->readbuf, (size_t)len);
+    split_line(&s->cur, copy);
+    s->have = 1;
+    return 1;
+}
+
+static int src_open(struct src *s, const char *path)
+{
+    memset(s, 0, sizeof *s);
+    s->name = path;
+    s->is_stdin = (strcmp(path, "-") == 0);
+    if (s->is_stdin) s->fp = stdin;
+    else {
+        s->fp = fopen(path, "r");
+        if (!s->fp) { cu_error(0, errno, "%s", path); s->err = 1; return -1; }
     }
-    free(line);
-    if (!is_stdin) fclose(fp);
-    *out = arr;
-    *n = cnt;
-    return 0;
+    src_next(s);
+    return s->err ? -1 : 0;
+}
+
+static void src_close(struct src *s)
+{
+    free_line(&s->cur);
+    free(s->readbuf);
+    if (s->fp && !s->is_stdin) fclose(s->fp);
 }
 
 static void add_out(int src, long long field)
@@ -163,7 +198,7 @@ static void emit_joined(const struct line *l1, const struct line *l2)
         for (f = jf1 + 1; jf1 < l1->nf && f <= l1->nf; f++) { putchar(outdelim()); fputs(l1->f[f - 1], stdout); }
         for (f = jf2 + 1; jf2 < l2->nf && f <= l2->nf; f++) { putchar(outdelim()); fputs(l2->f[f - 1], stdout); }
     }
-    putchar('\n');
+    putchar(zero_term ? '\0' : '\n');
 }
 
 static void emit_unpaired(const struct line *l, int which)
@@ -188,7 +223,7 @@ static void emit_unpaired(const struct line *l, int which)
             fputs(l->f[f - 1], stdout);
         }
     }
-    putchar('\n');
+    putchar(zero_term ? '\0' : '\n');
 }
 
 static const char *jfield(const struct line *l, long long jf)
@@ -197,17 +232,53 @@ static const char *jfield(const struct line *l, long long jf)
     return v ? v : "";
 }
 
+struct group {
+    struct line *v;
+    size_t n, cap;
+};
+
+static void group_add(struct group *g, struct line *ln)
+{
+    if (g->n == g->cap) {
+        g->cap = g->cap ? g->cap * 2 : 8;
+        g->v = cu_xrealloc(g->v, g->cap * sizeof *g->v);
+    }
+    g->v[g->n++] = *ln;
+    ln->buf = NULL;
+    ln->f = NULL;
+    ln->nf = 0;
+}
+
+static void group_free(struct group *g)
+{
+    size_t i;
+    for (i = 0; i < g->n; i++) free_line(&g->v[i]);
+    free(g->v);
+    g->v = NULL;
+    g->n = g->cap = 0;
+}
+
+/* Take the current line from a source into a group, then advance the source. */
+static void take_group(struct src *s, struct group *g, long long jf, const char *key)
+{
+    group_add(g, &s->cur);
+    if (!src_next(s)) return;
+    while (s->have && key_cmp(jfield(&s->cur, jf), key) == 0)
+        group_add(g, &s->cur), src_next(s);
+}
+
 int main(int argc, char **argv)
 {
     int opt, status = 0;
-    struct line *l1 = NULL, *l2 = NULL;
-    size_t n1 = 0, n2 = 0;
-    size_t i, j;
+    struct src s1, s2;
+    struct group g1, g2;
 
     cu_init(argv[0]);
     setlocale(LC_ALL, "");
-    while ((opt = getopt(argc, argv, "a:e:o:t:v:1:2:")) != -1) {
+    while ((opt = getopt(argc, argv, "a:e:o:t:v:1:2:iz")) != -1) {
         switch (opt) {
+        case 'i': ignore_case = 1; break;
+        case 'z': zero_term = 1; break;
         case 'a': {
             long long v;
             if (cu_parse_ll(optarg, &v) != 0 || (v != 1 && v != 2)) { cu_error(2, 0, "invalid file number '%s'", optarg); return 2; }
@@ -217,7 +288,7 @@ int main(int argc, char **argv)
         case 'e': empty_str = optarg; break;
         case 'o':
             have_out = 1;
-            if (parse_outspec(optarg) != 0) { cu_error(2, 0, "invalid field list '%s'", optarg); return 2; }
+            if (parse_outspec(optarg) != 0) { cu_error(2, 0, "invalid outspec '%s'", optarg); return 2; }
             break;
         case 't':
             if (strlen(optarg) != 1) { cu_error(2, 0, "delimiter must be a single character"); return 2; }
@@ -242,56 +313,54 @@ int main(int argc, char **argv)
         cu_error(2, 0, "usage: join [-a n|-v n] [-e string] [-o list] [-t char] [-1 field] [-2 field] file1 file2");
         return 2;
     }
-    if (read_all(argv[optind], &l1, &n1) != 0) return 1;
-    if (read_all(argv[optind + 1], &l2, &n2) != 0) {
-        size_t k;
-        for (k = 0; k < n1; k++) { free(l1[k].f); free(l1[k].buf); }
-        free(l1);
+    if (src_open(&s1, argv[optind]) != 0) return 1;
+    if (src_open(&s2, argv[optind + 1]) != 0) {
+        src_close(&s1);
         free(outs);
         return 1;
     }
-
-    i = 0;
-    j = 0;
-    while (i < n1 || j < n2) {
+    memset(&g1, 0, sizeof g1);
+    memset(&g2, 0, sizeof g2);
+    while (s1.have || s2.have) {
         int c;
-        if (i >= n1) c = 1;
-        else if (j >= n2) c = -1;
+        if (!s1.have) c = 1;
+        else if (!s2.have) c = -1;
         else {
-            int r = strcoll(jfield(&l1[i], jf1), jfield(&l2[j], jf2));
+            int r = key_cmp(jfield(&s1.cur, jf1), jfield(&s2.cur, jf2));
             c = (r > 0) - (r < 0);
         }
         if (c < 0) {
-            if (a1 || v1) emit_unpaired(&l1[i], 1);
-            i++;
+            if (a1 || v1) emit_unpaired(&s1.cur, 1);
+            src_next(&s1);
         } else if (c > 0) {
-            if (a2 || v2) emit_unpaired(&l2[j], 2);
-            j++;
+            if (a2 || v2) emit_unpaired(&s2.cur, 2);
+            src_next(&s2);
         } else {
-            size_t i2 = i, j2 = j;
-            const char *key2 = jfield(&l2[j], jf2);
-            const char *key1 = jfield(&l1[i], jf1);
-            while (i2 < n1 && strcoll(jfield(&l1[i2], jf1), key2) == 0) i2++;
-            while (j2 < n2 && strcoll(key1, jfield(&l2[j2], jf2)) == 0) j2++;
+            char *key1 = cu_xstrdup(jfield(&s1.cur, jf1));
+            char *key2 = cu_xstrdup(jfield(&s2.cur, jf2));
+            take_group(&s1, &g1, jf1, key1);
+            take_group(&s2, &g2, jf2, key2);
             if (!(v1 || v2)) {
                 size_t a, b;
-                for (a = i; a < i2; a++)
-                    for (b = j; b < j2; b++)
-                        emit_joined(&l1[a], &l2[b]);
+                for (a = 0; a < g1.n; a++)
+                    for (b = 0; b < g2.n; b++)
+                        emit_joined(&g1.v[a], &g2.v[b]);
             }
-            i = i2;
-            j = j2;
+            group_free(&g1);
+            group_free(&g2);
+            free(key1);
+            free(key2);
         }
+        if (s1.err || s2.err) { status = 1; break; }
     }
-    if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 1; }
-    (void)nouts;
-    {
-        size_t k;
-        for (k = 0; k < n1; k++) { free(l1[k].f); free(l1[k].buf); }
-        for (k = 0; k < n2; k++) { free(l2[k].f); free(l2[k].buf); }
-        free(l1);
-        free(l2);
+    group_free(&g1);
+    group_free(&g2);
+    if ((fflush(stdout) != 0 || ferror(stdout)) && status == 0) {
+        cu_error(0, errno, "write error");
+        status = 1;
     }
+    src_close(&s1);
+    src_close(&s2);
     free(outs);
     return status;
 }

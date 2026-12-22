@@ -1,0 +1,15 @@
+.TH PINKY 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+pinky - lightweight finger
+.SH SYNOPSIS
+.B pinky [-s] [-f] [-w] [-i] [-q] [user]...
+.br
+.B pinky -l [-b] [-h] [-p] user...
+.SH DESCRIPTION
+Print user information in short login-table format by default. With -l print long account information for each named user.
+.PP
+Options and operands: -s short format, -l long format, -b omit directory and shell, -h omit project file, -p omit plan file, -f omit headings, -w omit full names, -i omit names and hosts, -q omit names, hosts, and idle time, --lookup, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/pinky.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR who (1)

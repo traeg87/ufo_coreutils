@@ -1,0 +1,13 @@
+.TH HEXDUMP 1 "December 22, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+hexdump \- display file contents in hex or other formats
+.SH SYNOPSIS
+.B hexdump [\-bCcdooxX] [\-s off] [\-n len] [\-v] [file]
+.SH DESCRIPTION
+Display bytes in several formats. Options: -C canonical, -b octal bytes, -c characters, -d decimal words, -o octal words, -x hex words, -X hex bytes, -s skip, -n length, -v no squeezing.
+.PP
+Options: -b -C -c -d -n -o -s -v -x -X, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/hexdump.md for the white-room specification and limits.
+.SH SEE ALSO
+.BR coreutils (1)

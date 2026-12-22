@@ -2,14 +2,20 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 static int follow_flag, reverse_flag, byte_mode, plus_mode;
+static int quiet_flag, retry_flag, verbose_flag;
+static int pid_opt = 0;
+static char line_delim = '\n';
+static double sleep_sec = 0.2;
 static long long amount = 10;
 static int status = 0;
 
@@ -19,6 +25,13 @@ static void sleep_ms(long ms)
     ts.tv_sec = ms / 1000;
     ts.tv_nsec = (ms % 1000) * 1000000L;
     nanosleep(&ts, NULL);
+}
+
+static int pid_alive(void)
+{
+    if (pid_opt <= 0) return 1;
+    if (kill(pid_opt, 0) == 0) return 1;
+    return errno != ESRCH;
 }
 
 static int emit(const void *buf, size_t len)
@@ -63,7 +76,7 @@ static off_t line_start(int fd, off_t size, long long n, int plus, int *found)
             ssize_t k;
             if (r <= 0) break;
             for (k = 0; k < r; k++) {
-                if (buf[k] == '\n') {
+                if (buf[k] == line_delim) {
                     seen++;
                     if (seen == n - 1) return pos + k + 1;
                 }
@@ -74,13 +87,13 @@ static off_t line_start(int fd, off_t size, long long n, int plus, int *found)
         return size;
     }
     {
-        long long want = n + 1;
+        long long want = (n >= LLONG_MAX - 1) ? LLONG_MAX : n + 1;
         long long seen = 0;
         off_t pos = size;
         char buf[65536];
         char lastc;
         if (n <= 0) return size;
-        if (size > 0 && pread(fd, &lastc, 1, size - 1) == 1 && lastc != '\n')
+        if (size > 0 && pread(fd, &lastc, 1, size - 1) == 1 && lastc != line_delim)
             want = n;
         while (pos > 0) {
             size_t chunk = (size_t)(pos > (off_t)sizeof buf ? (off_t)sizeof buf : pos);
@@ -89,7 +102,7 @@ static off_t line_start(int fd, off_t size, long long n, int plus, int *found)
             r = pread(fd, buf, chunk, pos);
             if (r <= 0) break;
             for (k = r - 1; k >= 0; k--) {
-                if (buf[k] == '\n') {
+                if (buf[k] == line_delim) {
                     seen++;
                     if (seen == want) return pos + k + 1;
                 }
@@ -103,7 +116,9 @@ static int follow_regular(int fd, off_t cur)
 {
     for (;;) {
         struct stat st;
-        sleep_ms(200);
+        if (!pid_alive()) return 0;
+        sleep_ms((long)(sleep_sec * 1000.0));
+        if (!pid_alive()) return 0;
         if (fstat(fd, &st) != 0) { cu_error(0, errno, "fstat"); status = 1; return -1; }
         if (st.st_size < cur) {
             cur = 0;
@@ -131,13 +146,13 @@ static int reverse_output(int fd)
     size_t n = 0, c = 0;
     size_t i, start;
     if (!fp) { cu_error(0, errno, "fdopen"); return 1; }
-    while ((len = getline(&line, &cap, fp)) >= 0) {
+    while ((len = getdelim(&line, &cap, line_delim, fp)) >= 0) {
         size_t blen = (size_t)len;
-        if (blen > 0 && line[blen - 1] == '\n') blen--;
+        if (blen > 0 && line[blen - 1] == line_delim) blen--;
         if (n == c) { c = c ? c * 2 : 256; lines = cu_xrealloc(lines, c * sizeof *lines); }
         lines[n] = cu_xmalloc(blen + 2);
         memcpy(lines[n], line, blen);
-        lines[n][blen] = '\n';
+        lines[n][blen] = line_delim;
         lines[n][blen + 1] = '\0';
         n++;
     }
@@ -248,7 +263,7 @@ static int stream_lines(int fd)
                 lb = cu_xrealloc(lb, lcap);
             }
             lb[llen++] = c;
-            if (c == '\n') {
+            if (c == line_delim) {
                 if (plus_mode) {
                     if (skipped < amount - 1) skipped++;
                     else emit(lb, llen);
@@ -341,10 +356,33 @@ int main(int argc, char **argv)
     off_t size = 0;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "fn:c:r")) != -1) {
+    while ((opt = getopt(argc, argv, "fn:c:rzqP:Rs:v")) != -1) {
         switch (opt) {
         case 'f': follow_flag = 1; break;
         case 'r': reverse_flag = 1; break;
+        case 'z': line_delim = '\0'; break;
+        case 'q': quiet_flag = 1; break;
+        case 'v': verbose_flag = 1; break;
+        case 'R': retry_flag = 1; break;
+        case 'P': {
+            long long v;
+            if (cu_parse_ll(optarg, &v) != 0 || v <= 0) {
+                cu_error(2, 0, "invalid PID '%s'", optarg);
+                return 2;
+            }
+            pid_opt = (int)v;
+            break;
+        }
+        case 's': {
+            char *end;
+            errno = 0;
+            sleep_sec = strtod(optarg, &end);
+            if (errno || end == optarg || *end != '\0' || sleep_sec <= 0) {
+                cu_error(2, 0, "invalid number '%s'", optarg);
+                return 2;
+            }
+            break;
+        }
         case 'n':
         case 'c': {
             const char *a = optarg;
@@ -374,11 +412,25 @@ int main(int argc, char **argv)
     }
     if (optind < argc) path = argv[optind];
     if (path && strcmp(path, "-") != 0) {
-        fd = open(path, O_RDONLY);
-        if (fd < 0) { cu_error(1, errno, "%s", path); return 1; }
+        for (;;) {
+            fd = open(path, O_RDONLY);
+            if (fd >= 0) break;
+            if (follow_flag && retry_flag && errno == ENOENT) {
+                cu_error(0, errno, "cannot open '%s' for reading", path);
+                sleep_ms((long)(sleep_sec * 1000.0));
+                continue;
+            }
+            cu_error(1, errno, "%s", path);
+            return 1;
+        }
     } else {
         fd = STDIN_FILENO;
     }
+    if (verbose_flag && !quiet_flag && path && strcmp(path, "-") != 0) {
+        printf("==> %s <==\n", path);
+        fflush(stdout);
+    }
+    (void)quiet_flag;
     if (fstat(fd, &st) == 0) {
         is_regular = S_ISREG(st.st_mode);
         size = st.st_size;
@@ -391,9 +443,13 @@ int main(int argc, char **argv)
     if (is_regular) {
         off_t start;
         if (byte_mode) {
-            if (plus_mode) start = amount > 0 ? (off_t)(amount - 1) : 0;
-            else start = (off_t)amount < size ? size - (off_t)amount : 0;
-            if (start > size) start = size;
+            if (plus_mode) {
+                unsigned long long off = amount > 0 ? (unsigned long long)(amount - 1) : 0;
+                start = off > (unsigned long long)size ? size : (off_t)off;
+            } else {
+                start = (unsigned long long)amount < (unsigned long long)size
+                            ? size - (off_t)amount : 0;
+            }
         } else {
             int found = 1;
             start = line_start(fd, size, amount, plus_mode, &found);
@@ -404,7 +460,7 @@ int main(int argc, char **argv)
             return 1;
         }
         copy_fd(fd);
-        if (follow_flag && status == 0) {
+        if (follow_flag && status == 0 && pid_alive()) {
             off_t cur = lseek(fd, 0, SEEK_CUR);
             follow_regular(fd, cur);
         }

@@ -1,0 +1,13 @@
+.TH RUNCON 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+runcon - run command with a SELinux security context
+.SH SYNOPSIS
+.B runcon [CONTEXT COMMAND [ARG]...]
+.br
+.B runcon [-u USER] [-r ROLE] [-t TYPE] [-l RANGE] COMMAND [ARG]...
+.SH DESCRIPTION
+Run COMMAND in a different SELinux security context. With no arguments print the current security context.
+.PP
+Options and operands: -c/--compute, -u/--user, -r/--role, -t/--type, -l/--range, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/runcon.md for the white-room specification and black-room triage notes.

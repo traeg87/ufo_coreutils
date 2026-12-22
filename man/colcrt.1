@@ -1,0 +1,13 @@
+.TH COLCRT 1 "December 22, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+colcrt \- filter nroff output for CRT preview
+.SH SYNOPSIS
+.B colcrt [\-] [\-2] [file ...]
+.SH DESCRIPTION
+Strip underlining and overstrikes from nroff output. Options: - suppress underlining, -2 print all half-lines.
+.PP
+Options: -, -2, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/colcrt.md for the white-room specification and limits.
+.SH SEE ALSO
+.BR coreutils (1)

@@ -1,0 +1,11 @@
+.TH PTX 1 "December 22, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+ptx - produce a permuted index of file contents
+.SH SYNOPSIS
+.B ptx [OPTION]... [INPUT]...
+.SH DESCRIPTION
+Read words from INPUT files or standard input and print a permuted index with context around each keyword.
+.PP
+Options and operands: -A/--auto-reference, -G/--traditional, -F/--flag-truncation=STRING, -M/--macro-name=STRING, -O/--format=roff, -R/--right-side-refs, -S/--sentence-regexp=REGEXP, -T/--format=tex, -W/--word-regexp=REGEXP, -b/--break-file=FILE, -f/--ignore-case, -g/--gap-size=NUMBER, -i/--ignore-file=FILE, -o/--only-file=FILE, -r/--references, -t/--typeset-mode, -w/--width=NUMBER, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/ptx.md for the white-room specification and black-room triage notes.

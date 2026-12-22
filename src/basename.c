@@ -2,38 +2,23 @@
 
 #include <errno.h>
 #include <string.h>
+#include <unistd.h>
 
-int main(int argc, char **argv)
+static int emit_name(const char *s, const char *suffix, char term)
 {
-    const char *s;
-    const char *suffix = NULL;
-    size_t len, end, start;
-    int i = 1;
-
-    cu_init(argv[0]);
-    if (argc > 1 && strcmp(argv[1], "--") == 0) i = 2;
-    if (argc - i < 1 || argc - i > 2) {
-        cu_error(2, 0, "usage: basename string [suffix]");
-        return 2;
-    }
-    s = argv[i];
-    if (argc - i == 2) suffix = argv[i + 1];
-    len = strlen(s);
+    size_t len = strlen(s), end, start;
     if (len == 0) {
-        putchar('\n');
-        return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
+        if (putchar(term) == EOF) return -1;
+        return 0;
     }
-
-    /* All slashes: result is "/". */
     end = len;
     while (end > 0 && s[end - 1] == '/') end--;
     if (end == 0) {
-        puts("/");
-        return (fflush(stdout) == 0 && !ferror(stdout)) ? 0 : 1;
+        if (fwrite("/", 1, 1, stdout) != 1 || putchar(term) == EOF) return -1;
+        return 0;
     }
     start = end;
     while (start > 0 && s[start - 1] != '/') start--;
-
     {
         size_t rlen = end - start;
         if (suffix) {
@@ -43,11 +28,48 @@ int main(int argc, char **argv)
                 rlen -= slen;
             if (rlen == 0) rlen = end - start;
         }
-        if (fwrite(s + start, 1, rlen, stdout) != rlen || putchar('\n') == EOF ||
-            (fflush(stdout) != 0 || ferror(stdout))) {
-            cu_error(0, errno, "write error");
-            return 1;
-        }
+        if (fwrite(s + start, 1, rlen, stdout) != rlen || putchar(term) == EOF)
+            return -1;
     }
     return 0;
+}
+
+int main(int argc, char **argv)
+{
+    int opt, multiple = 0, zero = 0, status = 0;
+    const char *suffix = NULL;
+    int i;
+
+    cu_init(argv[0]);
+    while ((opt = getopt(argc, argv, "as:z")) != -1) {
+        switch (opt) {
+        case 'a': multiple = 1; break;
+        case 's': suffix = optarg; multiple = 1; break;
+        case 'z': zero = 1; break;
+        default: return 2;
+        }
+    }
+    if (optind >= argc || (!multiple && argc - optind > 2)) {
+        cu_error(2, 0, "usage: basename string [suffix]");
+        return 2;
+    }
+    if (!multiple && argc - optind == 2) {
+        if (emit_name(argv[optind], argv[optind + 1], zero ? '\0' : '\n') != 0) {
+            cu_error(0, errno, "write error");
+            status = 1;
+        }
+    } else {
+        for (i = optind; i < argc; i++) {
+            if (emit_name(argv[i], suffix, zero ? '\0' : '\n') != 0) {
+                cu_error(0, errno, "write error");
+                status = 1;
+                break;
+            }
+        }
+    }
+    if (fflush(stdout) != 0 || ferror(stdout)) {
+        cu_error(0, errno, "write error");
+        status = 1;
+    }
+    return status;
 }

@@ -57,12 +57,12 @@ for g in 'Options and operands' 'Standard output format' 'Exit statuses' 'Diagno
     fi
 done
 
-if [ "$utilities" -ne 67 ]; then
-    echo "FAIL: expected 67 utilities, found $utilities"
+if [ "$utilities" -ne 117 ]; then
+    echo "FAIL: expected 117 utilities, found $utilities"
     fail=$((fail + 1))
 fi
-if [ "$groups" -ne 335 ]; then
-    echo "FAIL: expected 335 requirement-group rows, found $groups"
+if [ "$groups" -ne 585 ]; then
+    echo "FAIL: expected 585 requirement-group rows, found $groups"
     fail=$((fail + 1))
 fi
 

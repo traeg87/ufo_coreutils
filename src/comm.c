@@ -6,6 +6,8 @@
 #include <string.h>
 #include <unistd.h>
 
+static int zero_terminated;
+
 struct reader {
     FILE *fp;
     char *line;
@@ -18,7 +20,7 @@ struct reader {
 static void rd_next(struct reader *r, const char *name)
 {
     if (r->eof) return;
-    r->len = getline(&r->line, &r->cap, r->fp);
+    r->len = getdelim(&r->line, &r->cap, zero_terminated ? '\0' : '\n', r->fp);
     if (r->len < 0) {
         if (ferror(r->fp)) {
             cu_error(0, errno, "%s: read error", name);
@@ -49,7 +51,8 @@ static void emit_col(int col, int s1, int s2, int s3, const char *line, size_t l
     (void)s3;
     while (tabs-- > 0) putchar('\t');
     fwrite(line, 1, len, stdout);
-    if (len == 0 || line[len - 1] != '\n') putchar('\n');
+    if (len == 0 || line[len - 1] != (zero_terminated ? '\0' : '\n'))
+        putchar(zero_terminated ? '\0' : '\n');
 }
 
 int main(int argc, char **argv)
@@ -60,11 +63,12 @@ int main(int argc, char **argv)
 
     cu_init(argv[0]);
     setlocale(LC_ALL, "");
-    while ((opt = getopt(argc, argv, "123")) != -1) {
+    while ((opt = getopt(argc, argv, "123z")) != -1) {
         switch (opt) {
         case '1': s1 = 1; break;
         case '2': s2 = 1; break;
         case '3': s3 = 1; break;
+        case 'z': zero_terminated = 1; break;
         default: return 2;
         }
     }

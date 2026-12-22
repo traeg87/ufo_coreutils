@@ -4,7 +4,7 @@
 
 set -u
 ROOT=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-BIN=$ROOT/build/bin
+BIN=${CU_BIN:-$ROOT/build/bin}
 TMPBASE=${TMPDIR:-/tmp}
 while [ "$TMPBASE" != "/" ] && [ "${TMPBASE%/}" != "$TMPBASE" ]; do
     TMPBASE=${TMPBASE%/}
@@ -82,8 +82,8 @@ eq "cp -R into itself leaves no copy" 1 "$(test -d selfdir/sub/selfdir; echo $?)
 "$BIN/link" src hard2; eq "link count 3" 3 "$("$BIN/ls" -l src | awk '$1 ~ /^-/ {print $2}')"
 "$BIN/rm" hard hard2; eq "rm" 1 "$(test -e hard; echo $?)"
 "$BIN/rm" -r treecopy; eq "rm -r" 1 "$(test -e treecopy; echo $?)"
-"$BIN/mkdir" -m 700 private; eq "mkdir -m" "drwx------" "$("$BIN/ls" -ld private | awk '{print $1}')"
-"$BIN/chmod" 755 private; eq "chmod 755" "drwxr-xr-x" "$("$BIN/ls" -ld private | awk '{print $1}')"
+"$BIN/mkdir" -m 700 private; eq "mkdir -m" "drwx------" "$("$BIN/ls" -ld private | awk '{print $1}' | sed 's/[.+@]$//')"
+"$BIN/chmod" 755 private; eq "chmod 755" "drwxr-xr-x" "$("$BIN/ls" -ld private | awk '{print $1}' | sed 's/[.+@]$//')"
 "$BIN/chmod" u+w,g-w,o+r private
 "$BIN/touch" -t 202401020304.05 touched; eq "touch" 0 "$(test -f touched; echo $?)"
 "$BIN/mkfifo" pipe; eq "mkfifo" 0 "$(test -p pipe; echo $?)"
@@ -143,6 +143,9 @@ printf '1 x\n3 y\n' > j2
 eq "join" "1 a x" "$("$BIN/join" j1 j2)"
 eq "join -a1 -e -o" "1 a x
 2 b NA" "$("$BIN/join" -a1 -e NA -o 1.1,1.2,2.2 j1 j2)"
+printf '1 a\n1 b\n2 c\n' > jd1
+printf '1 x\n1 y\n2 z\n' > jd2
+eq "join duplicate groups" "$(printf '1 a x\n1 a y\n1 b x\n1 b y\n2 c z')" "$("$BIN/join" jd1 jd2)"
 
 # ---------------------------------------------------------------- sort
 printf 'b 2\na 10\nc 1\nb 2\n' > s.txt
@@ -159,6 +162,17 @@ b 2
 b 2
 a 10" "$("$BIN/sort" -t ' ' -k1,1 -r s.txt)"
 "$BIN/sort" -o sorted s.txt; "$BIN/sort" -c sorted; eq "sort -o" 0 $?
+i=50; : > smany
+while [ "$i" -ge 1 ]; do printf '%03d\n' "$i" >> smany; i=$((i - 1)); done
+CU_SORT_MEM=50 "$BIN/sort" smany > smany.out
+eq "sort external lines" 50 "$("$BIN/wc" -l < smany.out | tr -d ' ')"
+eq "sort external first" 001 "$("$BIN/head" -n 1 smany.out)"
+eq "sort external last" 050 "$("$BIN/tail" -n 1 smany.out)"
+printf '2\n1\n2\n3\n1\n' > sdup
+CU_SORT_MEM=20 "$BIN/sort" -u sdup > sdup.out
+eq "sort external -u" "$(printf '1\n2\n3')" "$(cat sdup.out)"
+CU_SORT_MEM=50 "$BIN/sort" -o smany.sorted smany; CU_SORT_MEM=50 "$BIN/sort" -c smany.sorted
+eq "sort external -o" 0 $?
 
 # ---------------------------------------------------------------- pr
 eq "pr -t -n" "    1	1
@@ -191,6 +205,14 @@ eq "csplit offset second" 3 "$("$BIN/head" -n 1 xx01)"
 rm -f xx*
 "$BIN/csplit" -s mark.txt 99 2>/dev/null; eq "csplit out of range" 1 $?
 eq "csplit cleanup" 0 "$(ls xx* 2>/dev/null | wc -l | tr -d ' ')"
+rm -f xx*
+"$BIN/csplit" -s nums '/^[58]$/' '{*}' > /dev/null
+eq "csplit regex star files" 3 "$(ls xx* | wc -l | tr -d ' ')"
+eq "csplit regex star last first" 8 "$("$BIN/head" -n 1 xx02)"
+rm -f xx*
+"$BIN/csplit" -s -k nums '/ZZZ/' > /dev/null 2>&1; eq "csplit -k keeps partial" 1 $?
+eq "csplit -k partial complete" 10 "$("$BIN/wc" -l < xx00 | tr -d ' ')"
+rm -f xx*
 
 # ---------------------------------------------------------------- dd
 printf 'Hello World\n' > din
@@ -495,6 +517,8 @@ if [ -n "$utf_locale" ]; then
     printf '\303\251\n' > utf8file
     eq "wc -m UTF-8" "2" "$(LC_ALL=$utf_locale "$BIN/wc" -m < utf8file | tr -d ' ')"
     eq "wc -c UTF-8" "3" "$(LC_ALL=$utf_locale "$BIN/wc" -c < utf8file | tr -d ' ')"
+    eq "cut -c UTF-8 character" "$(printf '\303\251x')" "$(printf '\303\251x\n' | LC_ALL=$utf_locale "$BIN/cut" -c 1-2)"
+    eq "cut -c UTF-8 second" "x" "$(printf '\303\251x\n' | LC_ALL=$utf_locale "$BIN/cut" -c 2)"
     mkdir -p utfdir
     printf x > "utfdir/$(printf '\303\251')"
     LC_ALL=$utf_locale "$BIN/ls" -1 utfdir > utfout; eq "ls UTF-8 filename status" 0 $?
@@ -633,7 +657,7 @@ eq "sort -k1 leading blanks" "  b
  a
 b" "$(LC_ALL=C "$BIN/sort" -k1 sortlead)"
 mkdir xdir && chmod 644 xdir && "$BIN/chmod" +X xdir
-eq "chmod +X directory" "drwxr-xr-x" "$("$BIN/ls" -ld xdir | awk '{print $1}')"
+eq "chmod +X directory" "drwxr-xr-x" "$("$BIN/ls" -ld xdir | awk '{print $1}' | sed 's/[.+@]$//')"
 "$BIN/touch" -t 202602291200.00 badt 2>/dev/null; nonzero "touch -t invalid day" $?
 eq "basename empty" 1 "$("$BIN/basename" '' | "$BIN/wc" -c | tr -d ' ')"
 printf 'abcdef' > od6
@@ -715,6 +739,45 @@ finally:
 sys.exit(0 if ok else 1)
 PYPTY
     eq "pty terminal checks (tty/stty/nohup)" 0 $?
+fi
+
+# ---------------------------------------------------------------- group A review
+"$BIN/test" -t 999999999999; eq "test -t out of range fd" 1 $?
+"$BIN/test" -t -1 2>/dev/null; eq "test -t negative fd" 1 $?
+printf 'a\nb\n' > tailbig
+"$BIN/tail" -n 9223372036854775807 tailbig > tailbigout; eq "tail huge -n status" 0 $?
+sam "tail huge -n output" tailbig tailbigout
+"$BIN/tail" -c +9223372036854775807 tailbig > tailbigout; eq "tail huge -c + status" 0 $?
+eq "tail huge -c + empty" 1 "$(test -s tailbigout; echo $?)"
+COLUMNS=999999999999999999 "$BIN/ls" -C coldir > /dev/null; eq "ls huge COLUMNS" 0 $?
+COLUMNS=bad "$BIN/ls" -C coldir > /dev/null; eq "ls bad COLUMNS" 0 $?
+eq "printf %c empty NUL" "00" "$("$BIN/printf" '%c' '' | "$BIN/od" -An -tx1 | "$BIN/tr" -d ' \n')"
+printf 'a\nb\n' | "$BIN/nl" -i 9223372036854775807 > /dev/null 2>&1; nonzero "nl increment overflow" $?
+mkdir rpdir && ln -s final_target rpdir/s1
+eq "realpath -E dangling link target" "$(pwd -P)/rpdir/final_target" "$("$BIN/realpath" -E rpdir/s1)"
+i=1
+while [ $i -le 50 ]; do ln -s "l$((i+1))" "rpdir/l$i"; i=$((i+1)); done
+ln -s final_target rpdir/l51
+eq "realpath -E long link chain" "$(pwd -P)/rpdir/final_target" "$("$BIN/realpath" -E rpdir/l1)"
+ln -s loop1 rpdir/loop1
+"$BIN/realpath" -E rpdir/loop1 > /dev/null 2>&1; nonzero "realpath -E self link loop" $?
+ln -s cyc_b rpdir/cyc_a && ln -s cyc_a rpdir/cyc_b
+"$BIN/realpath" -E rpdir/cyc_a > /dev/null 2>&1; nonzero "realpath -E two-link loop" $?
+rm -rf rpdir
+many=$(awk 'BEGIN { for (i = 0; i < 10000; i++) printf "1000000000000000 " }')
+"$BIN/sleep" $many 2>/dev/null; nonzero "sleep sum overflow" $?
+"$BIN/stty" -a -g < /dev/null > /dev/null 2>&1; nonzero "stty -a -g rejected" $?
+if [ -d /dev/shm ] && [ -w /dev/shm ]; then
+    xd=/dev/shm/ufo-cu-xdev.$$
+    if mkdir "$xd" 2>/dev/null; then
+        printf x > xdtarget
+        "$BIN/ln" -s xdtarget xdsym
+        printf old > "$xd/existing"
+        "$BIN/mv" xdsym "$xd/existing"; eq "mv symlink overwrite cross-fs" 0 $?
+        eq "mv symlink moved cross-fs" "xdtarget" "$("$BIN/readlink" "$xd/existing")"
+        rm -f xdsym xdtarget
+        rm -rf "$xd"
+    fi
 fi
 
 # ---------------------------------------------------------------- summary

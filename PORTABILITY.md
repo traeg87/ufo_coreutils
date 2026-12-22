@@ -9,12 +9,36 @@ with no GNU/Linux-only API required for correctness.
   - `_POSIX_C_SOURCE=202405L` and falls back to `200809L` if the headers reject it.
   - `_XOPEN_SOURCE=800`, then `700`, if needed for `realpath`/`sync` visibility.
   - `-D_FILE_OFFSET_BITS=64` for 32-bit systems; omitted if unsupported.
+  - ABI model sizes (`long`, `size_t`, `off_t`, `time_t`, `dev_t`, `ino_t`,
+    `uid_t`, `gid_t`, `pid_t`, pointer) and `LFS64` for the probe compiler;
+    `CFLAGS` is included so `CFLAGS=-m32` records the 32-bit model.
   - `utmpx` support used by `who`: `<utmpx.h>` and `struct utmpx.ut_type`
     (`CU_HAVE_UTMPX`), `ut_exit` field names (`e_termination` or glibc's
     `__e_termination`), `ut_host` presence, and link-visible `utmpxname`.
     The results are recorded as `CU_HAVE_UTMPX`, `CU_UT_EXIT_FIELDS`,
     `CU_HAVE_UT_HOST` and `CU_HAVE_UTMPXNAME` in `config.mk` (`FEATURES`).
 - `build.sh` and `Makefile` use POSIX `sh` and POSIX `make` syntax.
+- `sh ./build.sh --format=elf64|elf32|fatelf [--profile=gnu|bsd|posix] [--out=DIR]`
+  selects the output format. `elf64` is the normal native build, `elf32`
+  delegates to `build-32.sh`, and `fatelf` uses `build-fat.sh` to build both
+  classes and glue each pair with `tools/fatelf.c`. The short names `64`, `32`,
+  and `fat` also work. FatELF output goes to `build-fat/bin/`, with an ELF64 and
+  ELF32 record in each file; `build-fat/fatelf` can verify or extract records.
+  Linux does not execute FatELF files directly. `sh tests/fatelf.sh` checks the
+  option and skips cleanly when no 32-bit compiler works.
+- `sh ./setup-32-toolchain.sh` installs a local i686 Linux musl cross toolchain
+  under `.toolchains/` (ignored by git) and writes the `.toolchains/i686-musl-gcc`
+  wrapper. `sh ./setup-32-glibc.sh` downloads Fedora i686 glibc headers,
+  libraries, and the 32-bit ASan/UBSan runtime into `.toolchains/` without
+  root and writes the `.toolchains/i686-glibc-gcc` wrapper. `sh
+  ./build-32.sh [--profile=gnu|bsd|posix] [--out=DIR]` builds a separate 32-bit tree
+  in `build32/` using `CC32`. Without `CC32`, the scripts use
+  `.toolchains/i686-musl-gcc` when present, else `cc -m32`. It never writes to
+  `build/`, checks the 32-bit toolchain before building, and checks every
+  artifact is ELF class 32. `sh ./tests/32bit-sanitizer.sh` builds and tests the
+  32-bit glibc ASan/UBSan tree in `build32-san/`. `sh ./package-32.sh` copies
+  it to `out/ufo-coreutils-32/` with `bin/`, `man/`, and `MANIFEST`, or prints
+  a clear `SKIP` warning when 32-bit binaries cannot be built on the host.
 - Compiler flags: `-std=c17 -D_POSIX_C_SOURCE=... -D_XOPEN_SOURCE=... $LFS -Iinclude
   -O2 -g -Wall -Wextra -Wpedantic` (plus `-Werror` when `WERROR=1`).
 - `_GNU_SOURCE` is never defined. No GNU `getopt_long`, no `<error.h>`, no `fts(3)`,
@@ -52,9 +76,9 @@ platform encoding:
 ## Verified environments
 
 - Fedora Linux (x86_64), gcc 16.2.1, glibc: `WERROR=1 sh ./build.sh` succeeds and
-  `sh tests/run.sh` passes 410/410 assertions.
+  `sh tests/run.sh` passes 440/440 assertions.
 - Fedora Linux, ASan/UBSan build with `ASAN_OPTIONS=detect_leaks=1`:
-  `sh tests/run.sh` passes 410/410 with no reported leaks or sanitizer errors.
+  `sh tests/run.sh` passes 440/440 with no reported leaks or sanitizer errors.
 - `tty`, `stty` (`-a`, `-g` save/restore, separate operands) and `nohup` with a
   terminal were exercised on a pseudo-terminal via Python's `pty` module; the same
   checks are in `tests/run.sh` when `python3` is available.

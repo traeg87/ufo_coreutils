@@ -1,0 +1,13 @@
+.TH MKNOD 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+mknod \- make block or character special files
+.SH SYNOPSIS
+.B mknod [-m mode] name type [major minor]
+.SH DESCRIPTION
+make block or character special files. This utility is common to GNU coreutils and the FreeBSD base system.
+.PP
+\fBOptions and operands:\fR -m mode; types b, c/u, p/fifo.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/mknod.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR mknod (1)

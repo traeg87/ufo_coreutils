@@ -61,6 +61,7 @@ int main(int argc, char **argv)
     int i = 1;
     int stop = 0;
 
+    cu_init(argv[0]);
     if (argc > 1 && strcmp(argv[1], "-n") == 0) {
         newline = 0;
         i = 2;

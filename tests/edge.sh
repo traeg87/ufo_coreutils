@@ -4,7 +4,7 @@
 
 set -u
 ROOT=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-BIN=$ROOT/build/bin
+BIN=${CU_BIN:-$ROOT/build/bin}
 TMPBASE=${TMPDIR:-/tmp}
 while [ "$TMPBASE" != "/" ] && [ "${TMPBASE%/}" != "$TMPBASE" ]; do
     TMPBASE=${TMPBASE%/}
@@ -122,6 +122,26 @@ done
 "$BIN/rm" -rf deep deepcopy; eq "rm -rf deep tree" 0 $?
 eq "deep tree removed" 1 "$(test -e deep; echo $?)"
 
+# deep directory tree with a small stack: walkers must not recurse on depth
+p=deep2
+mkdir "$p"
+i=0
+while [ "$i" -lt 600 ]; do
+    p="$p/d"
+    mkdir "$p" 2>/dev/null || break
+    i=$((i + 1))
+done
+printf 'leaf\n' > "$p/f"
+( ulimit -s 64 2>/dev/null; "$BIN/ls" -R deep2 > /dev/null ); eq "ls -R deep tree small stack" 0 $?
+( ulimit -s 64 2>/dev/null; "$BIN/du" -s deep2 > /dev/null ); eq "du deep tree small stack" 0 $?
+( ulimit -s 64 2>/dev/null; "$BIN/chmod" -R 700 deep2 ); eq "chmod -R deep tree small stack" 0 $?
+( ulimit -s 64 2>/dev/null; "$BIN/cp" -R deep2 deep2copy ); eq "cp -R deep tree small stack" 0 $?
+( ulimit -s 64 2>/dev/null; "$BIN/mv" deep2copy deep2moved ); eq "mv deep tree small stack" 0 $?
+( ulimit -s 64 2>/dev/null; "$BIN/chgrp" -R "$(id -g)" deep2moved ); eq "chgrp -R deep tree small stack" 0 $?
+( ulimit -s 64 2>/dev/null; "$BIN/chown" -R "$(id -u)" deep2moved ); eq "chown -R deep tree small stack" 0 $?
+( ulimit -s 64 2>/dev/null; "$BIN/rm" -rf deep2 deep2moved ); eq "rm -rf deep tree small stack" 0 $?
+eq "deep2 tree removed" 1 "$(test -e deep2; echo $?)"
+
 # file size limit write error
 if ( ulimit -f 1 ) 2>/dev/null; then
     "$BIN/dd" if=/dev/zero of=fsize_src bs=1024 count=10 2>/dev/null
@@ -146,6 +166,70 @@ if ( unset LC_ALL LANG TZ COLUMNS; "$BIN/date" -u +%Y > /dev/null ); then
 else
     bad "date with unset environment"
 fi
+
+# large sparse file and pipe paths
+"$BIN/truncate" -s 67108864 sparse64
+e="$("$BIN/wc" -c < sparse64 | tr -d ' ')"
+eq "wc sparse64" 67108864 "$e"
+"$BIN/head" -c 4 sparse64 > /dev/null; eq "head sparse large" 0 $?
+"$BIN/tail" -c 4 sparse64 > /dev/null; eq "tail sparse large" 0 $?
+rm -f sparse64
+"$BIN/truncate" -s 3G sparse3g
+e="$("$BIN/timeout" 5 "$BIN/wc" -c < sparse3g | tr -d ' ')"
+eq "wc sparse3g bytes" 3221225472 "$e"
+rm -f sparse3g
+"$BIN/timeout" 5 sh -c '"$1/yes" | "$1/head" -n 3' sh "$BIN" > yesout 2>/dev/null
+eq "yes | head pipeline" 0 $?
+lbs="$("$BIN/wc" -l < yesout | tr -d ' ')"
+eq "yes | head line count" 3 "$lbs"
+"$BIN/timeout" 5 sh -c '"$1/dd" if=/dev/zero bs=65536 count=16 2>/dev/null | "$1/head" -c 1 > /dev/null' sh "$BIN" 2>/dev/null
+eq "dd | head breaks pipe" 0 $?
+rm -f yesout
+
+# Broken pipes, full output device, and permission errors.
+( timeout 5 "$BIN/cat" longline 2>/dev/null; echo $? > catpipe_st ) | "$BIN/head" -c 1 > /dev/null
+nonzero "cat broken pipe" "$(cat catpipe_st)"
+( timeout 5 "$BIN/yes" 2>/dev/null; echo $? > yespipe_st ) | "$BIN/head" -n 1 > /dev/null
+nonzero "yes broken pipe" "$(cat yespipe_st)"
+rm -f catpipe_st yespipe_st
+if [ -w /dev/full ]; then
+    "$BIN/cat" in2 > /dev/full 2>/dev/null; nonzero "cat full device" $?
+    "$BIN/wc" -c in2 > /dev/full 2>/dev/null; nonzero "wc full device" $?
+else
+    skipped; skipped
+fi
+if [ "$(id -u)" -ne 0 ]; then
+    printf 'secret\n' > noperm
+    chmod 000 noperm
+    "$BIN/cat" noperm > /dev/null 2>&1; nonzero "cat permission denied" $?
+    "$BIN/wc" -c noperm > /dev/null 2>&1; nonzero "wc permission denied" $?
+    "$BIN/head" -n 1 noperm > /dev/null 2>&1; nonzero "head permission denied" $?
+    chmod 600 noperm
+    rm -f noperm
+else
+    skipped; skipped; skipped
+fi
+
+# Large regular-file streams and pipes.
+"$BIN/dd" if=/dev/zero of=big8 bs=1048576 count=8 2>/dev/null
+"$BIN/cat" big8 | "$BIN/wc" -c | tr -d ' ' > big8_wc
+eq "cat big8 pipe bytes" 8388608 "$(cat big8_wc)"
+"$BIN/head" -c 1048576 big8 | "$BIN/wc" -c | tr -d ' ' > head8_wc
+eq "head big8 pipe bytes" 1048576 "$(cat head8_wc)"
+"$BIN/tail" -c 1048576 big8 | "$BIN/wc" -c | tr -d ' ' > tail8_wc
+eq "tail big8 pipe bytes" 1048576 "$(cat tail8_wc)"
+"$BIN/uniq" longline | "$BIN/wc" -c | tr -d ' ' > uniq_long
+eq "uniq long line bytes" 200001 "$(cat uniq_long)"
+rm -f big8 big8_wc head8_wc tail8_wc uniq_long
+
+# Interrupted read while blocked on a FIFO.
+"$BIN/mkfifo" fifo_int
+( sleep 1 ) > fifo_int &
+writer=$!
+"$BIN/timeout" 0.2 "$BIN/cat" fifo_int > /dev/null 2>&1
+eq "timeout interrupts blocked read" 124 $?
+wait "$writer" 2>/dev/null
+rm -f fifo_int
 
 printf 'edge: passed %d, failed %d, skipped %d\n' "$pass" "$fail" "$skip"
 [ "$fail" -eq 0 ]

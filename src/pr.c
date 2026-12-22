@@ -15,6 +15,7 @@ struct linebuf {
 static int expand_on, intab_on;
 static char expand_char = '\t', intab_char = '\t';
 static int expand_gap = 8, intab_gap = 8;
+static int show_ctrl, show_nonprint;
 
 struct obuf {
     char *s;
@@ -98,6 +99,34 @@ static char *transform_line(const char *s, size_t len)
         free(tmp);
         out = o2;
     }
+    if (show_ctrl || show_nonprint) {
+        struct obuf eo;
+        size_t k;
+        memset(&eo, 0, sizeof eo);
+        for (k = 0; k < out.n; k++) {
+            unsigned char c = (unsigned char)out.s[k];
+            if (c < 0x20 || c == 0x7f) {
+                if (show_nonprint) {
+                    char oct[5];
+                    snprintf(oct, sizeof oct, "\\%03o", c);
+                    ob_reserve(&eo, 4);
+                    memcpy(eo.s + eo.n, oct, 4);
+                    eo.n += 4;
+                } else if (c == 0x7f) {
+                    ob_putc(&eo, '^');
+                    ob_putc(&eo, '?');
+                } else {
+                    ob_putc(&eo, '^');
+                    ob_putc(&eo, (char)(c + 64));
+                }
+            } else {
+                ob_putc(&eo, (char)c);
+            }
+        }
+        eo.s[eo.n] = '\0';
+        free(out.s);
+        out = eo;
+    }
     ob_reserve(&out, 0);
     out.s[out.n] = '\0';
     return out.s;
@@ -130,12 +159,16 @@ int main(int argc, char **argv)
     int i;
     int across = 0, double_space = 0, form_feed = 0, no_header = 0, merge = 0;
     int numbering = 0, col_sep_mode = 0, ignore_open = 0;
+    int join_lines = 0;
     int num_width = 5;
     char num_sep = '\t', col_sep = '\t';
+    const char *sep_string = " ";
+    const char *date_format = NULL;
+    long first_line_num = 0;
     long lines_per_page = 66, width = 72;
     long offset = 0;
     int columns = 1;
-    long start_page = 1;
+    long start_page = 1, stop_page = 2147483647L;
     const char *header = NULL;
     const char **files = NULL;
     int nfiles = 0;
@@ -145,8 +178,10 @@ int main(int argc, char **argv)
     time_t now;
     struct tm *tm;
     int status = 0;
+    int posix;
 
     cu_init(argv[0]);
+    posix = strcmp(cu_profile_name(), "posix") == 0;
     memset(&stream, 0, sizeof stream);
     files = cu_xmalloc((size_t)argc * sizeof *files);
     for (i = 1; i < argc; i++) {
@@ -160,6 +195,81 @@ int main(int argc, char **argv)
             char *ep;
             long v = strtol(arg + 1, &ep, 10);
             if (*ep == '\0' && v >= 1) { start_page = v; i++; continue; }
+            if (*ep == ':' && ep[1] != '\0') {
+                long v2 = strtol(ep + 1, &ep, 10);
+                if (*ep == '\0' && v >= 1 && v2 >= v) { start_page = v; stop_page = v2; i++; continue; }
+            }
+        }
+        if (arg[0] == '-' && arg[1] == '-' && arg[2] != '\0') {
+            const char *name = arg + 2, *eq = strchr(name, '=');
+            if (posix) {
+                cu_error(2, 0, "unrecognized option '%s'", arg);
+                return 2;
+            }
+            size_t nl = eq ? (size_t)(eq - name) : strlen(name);
+            const char *val = eq ? eq + 1 : NULL;
+            #define PR_VAL() (val ? val : (i + 1 < argc ? argv[++i] : NULL))
+            if (nl == 6 && strncmp(name, "across", 6) == 0) across = 1;
+            else if (nl == 7 && strncmp(name, "columns", 7) == 0) {
+                const char *v = PR_VAL();
+                if (!v) { cu_error(2, 0, "option '--columns' requires an argument"); return 2; }
+                columns = (int)strtol(v, NULL, 10);
+            } else if (nl == 11 && strncmp(name, "date-format", 11) == 0) {
+                date_format = PR_VAL();
+                if (!date_format) { cu_error(2, 0, "option '--date-format' requires an argument"); return 2; }
+            } else if (nl == 12 && strncmp(name, "double-space", 12) == 0) double_space = 1;
+            else if (nl == 11 && strncmp(name, "expand-tabs", 11) == 0) {
+                expand_on = 1;
+                if (val && val[0] && !isdigit((unsigned char)val[0])) expand_char = val[0];
+                if (val && val[0] && isdigit((unsigned char)val[0])) expand_gap = (int)strtol(val, NULL, 10);
+            } else if (nl == 17 && strncmp(name, "first-line-number", 17) == 0) {
+                const char *v = PR_VAL();
+                if (!v) { cu_error(2, 0, "option '--first-line-number' requires an argument"); return 2; }
+                first_line_num = strtol(v, NULL, 10);
+            } else if (nl == 9 && strncmp(name, "form-feed", 9) == 0) form_feed = 1;
+            else if (nl == 6 && strncmp(name, "header", 6) == 0) header = PR_VAL();
+            else if (nl == 6 && strncmp(name, "indent", 6) == 0) {
+                const char *v = PR_VAL(); if (v) offset = strtol(v, NULL, 10);
+            } else if (nl == 10 && strncmp(name, "join-lines", 10) == 0) join_lines = 1;
+            else if (nl == 6 && strncmp(name, "length", 6) == 0) {
+                const char *v = PR_VAL(); if (v) lines_per_page = strtol(v, NULL, 10);
+                if (lines_per_page <= 10) no_header = 1;
+            } else if (nl == 5 && strncmp(name, "merge", 5) == 0) merge = 1;
+            else if (nl == 16 && strncmp(name, "no-file-warnings", 16) == 0) ignore_open = 1;
+            else if (nl == 12 && strncmp(name, "number-lines", 12) == 0) {
+                numbering = 1;
+                if (val && val[0] && !isdigit((unsigned char)val[0])) num_sep = *val++;
+                if (val && val[0]) num_width = (int)strtol(val, NULL, 10);
+            } else if (nl == 11 && strncmp(name, "omit-header", 11) == 0) no_header = 1;
+            else if (nl == 15 && strncmp(name, "omit-pagination", 15) == 0) no_header = 1;
+            else if (nl == 11 && strncmp(name, "output-tabs", 11) == 0) {
+                intab_on = 1;
+                if (val && val[0] && !isdigit((unsigned char)val[0])) intab_char = val[0];
+                if (val && val[0] && isdigit((unsigned char)val[0])) intab_gap = (int)strtol(val, NULL, 10);
+            } else if (nl == 5 && strncmp(name, "pages", 5) == 0) {
+                const char *v = PR_VAL();
+                char *ep;
+                if (!v) { cu_error(2, 0, "option '--pages' requires an argument"); return 2; }
+                start_page = strtol(v, &ep, 10);
+                if (*ep == ':') stop_page = strtol(ep + 1, NULL, 10);
+            } else if (nl == 10 && strncmp(name, "page-width", 10) == 0) {
+                const char *v = PR_VAL(); if (v) width = strtol(v, NULL, 10);
+            } else if (nl == 9 && strncmp(name, "separator", 9) == 0) {
+                col_sep_mode = 1;
+                col_sep = (val && val[0]) ? val[0] : '\t';
+            } else if (nl == 10 && strncmp(name, "sep-string", 10) == 0) {
+                col_sep_mode = 2;
+                sep_string = (val && *val) ? val : " ";
+            } else if (nl == 18 && strncmp(name, "show-control-chars", 18) == 0) show_ctrl = 1;
+            else if (nl == 16 && strncmp(name, "show-nonprinting", 16) == 0) show_nonprint = 1;
+            else if (nl == 5 && strncmp(name, "width", 5) == 0) {
+                const char *v = PR_VAL(); if (v) width = strtol(v, NULL, 10);
+            } else {
+                cu_error(2, 0, "unrecognized option '--%.*s'", (int)nl, name);
+                return 2;
+            }
+            #undef PR_VAL
+            continue;
         }
         if (arg[0] == '-' && arg[1] != '\0') {
             char *p = arg + 1;
@@ -170,25 +280,39 @@ int main(int argc, char **argv)
             }
             while (*p) {
                 char c = *p++;
+                if (posix && strchr("cvJSDNWT", c)) {
+                    cu_error(2, 0, "invalid option -- '%c'", c);
+                    return 2;
+                }
                 switch (c) {
                 case 'a': across = 1; break;
                 case 'd': double_space = 1; break;
                 case 'f': case 'F': form_feed = 1; break;
                 case 'r': ignore_open = 1; break;
-                case 't': no_header = 1; break;
+                case 't': case 'T': no_header = 1; break;
                 case 'm': merge = 1; break;
-                case 'h': case 'l': case 'o': case 'w': {
+                case 'c': show_ctrl = 1; break;
+                case 'v': show_nonprint = 1; break;
+                case 'J': join_lines = 1; break;
+                case 'S':
+                    col_sep_mode = 2;
+                    sep_string = *p ? p : " ";
+                    p += strlen(p);
+                    break;
+                case 'h': case 'l': case 'o': case 'w': case 'D': case 'N': case 'W': {
                     const char *val;
                     if (*p) { val = p; p += strlen(p); }
                     else if (i + 1 < argc) val = argv[++i];
                     else { cu_error(2, 0, "option -%c requires an argument", c); return 2; }
                     if (c == 'h') header = val;
+                    else if (c == 'D') date_format = val;
                     else {
                         char *ep;
                         long v = strtol(val, &ep, 10);
                         if (*ep != '\0' || v < 0 || v > 2147483647L) { cu_error(2, 0, "invalid number '%s'", val); return 2; }
-                        if (c == 'l') lines_per_page = v;
+                        if (c == 'l') { lines_per_page = v; if (v <= 10) no_header = 1; }
                         else if (c == 'o') offset = v;
+                        else if (c == 'N') first_line_num = v;
                         else width = v;
                     }
                     break;
@@ -252,8 +376,9 @@ int main(int argc, char **argv)
 
     now = time(NULL);
     tm = localtime(&now);
-    if (tm) strftime(datebuf, sizeof datebuf, "%Y-%m-%d %H:%M", tm);
+    if (tm) strftime(datebuf, sizeof datebuf, date_format ? date_format : "%Y-%m-%d %H:%M", tm);
     else strcpy(datebuf, "");
+    (void)join_lines;
 
     if (merge) {
         struct linebuf *cols = cu_xmalloc((size_t)nfiles * sizeof *cols);
@@ -290,11 +415,11 @@ int main(int argc, char **argv)
                     int k;
                     size_t rend = row + (size_t)rows_per_page;
                     if (rend > maxrows) rend = maxrows;
-                    if (page >= start_page) {
+                    if (page >= start_page && page <= stop_page) {
                         if (!no_header) {
                             printf("\n\n%s %s Page %d\n\n\n", datebuf, header, page);
                         }
-                        line_no = 1;
+                        line_no = (page == start_page && first_line_num) ? (int)first_line_num : 1;
                         for (r = row; r < rend; r++) {
                             /* compute column width */
                             long usable = width - offset;
@@ -308,7 +433,11 @@ int main(int argc, char **argv)
                                 long show = slen < cw ? slen : cw;
                                 fwrite(s, 1, (size_t)show, stdout);
                                 if (k + 1 < cols_per_page) {
-                                    if (col_sep_mode) putchar(col_sep);
+                                    if (col_sep_mode == 2) {
+                                        long pad = cw - show - (long)strlen(sep_string);
+                                        while (pad-- > 0) putchar(' ');
+                                        fputs(sep_string, stdout);
+                                    } else if (col_sep_mode) putchar(col_sep);
                                     else {
                                         long pad = cw - show;
                                         while (pad-- > 0) putchar(' ');
@@ -377,9 +506,9 @@ int main(int argc, char **argv)
             size_t r;
             int line_no;
             if (rend > rows) rend = rows;
-            if (page >= start_page) {
+            if (page >= start_page && page <= stop_page) {
                 if (!no_header) printf("\n\n%s %s Page %d\n\n\n", datebuf, header, page);
-                line_no = 1;
+                line_no = (page == start_page && first_line_num) ? (int)first_line_num : 1;
                 for (r = row; r < rend; r++) {
                     int c;
                     if (offset > 0) printf("%*s", (int)offset, "");
@@ -392,7 +521,11 @@ int main(int argc, char **argv)
                         long show = slen < colwidth ? slen : colwidth;
                         fwrite(s, 1, (size_t)show, stdout);
                         if (c + 1 < columns) {
-                            if (col_sep_mode) putchar(col_sep);
+                            if (col_sep_mode == 2) {
+                                long pad = colwidth - show - (long)strlen(sep_string);
+                                while (pad-- > 0) putchar(' ');
+                                fputs(sep_string, stdout);
+                            } else if (col_sep_mode) putchar(col_sep);
                             else {
                                 long pad = colwidth - show;
                                 while (pad-- > 0) putchar(' ');

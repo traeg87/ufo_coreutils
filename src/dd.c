@@ -7,11 +7,14 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 static int opt_lcase, opt_ucase, opt_swab, opt_notrunc, opt_noerror, opt_sync;
 static int opt_excl, opt_nocreat, opt_block, opt_unblock;
 static int opt_ascii, opt_ebcdic, opt_ibm;
+static int opt_skip_bytes, opt_count_bytes, opt_seek_bytes, opt_fullblock;
+static int opt_append, opt_status_none, opt_status_noxfer;
 static unsigned long long ibs = 512, obs = 512, cbs = 0, count_blocks = 0;
 static int have_count = 0;
 
@@ -96,6 +99,58 @@ static int parse_num(const char *s, unsigned long long *out)
     }
     *out = v;
     return 0;
+}
+
+static int parse_flag_list(const char *s, int is_out)
+{
+    char *copy = cu_xstrdup(s);
+    char *p = copy;
+    int rc = 0;
+    while (*p) {
+        char *comma = strchr(p, ',');
+        if (comma) *comma = '\0';
+        if (!is_out) {
+            if (strcmp(p, "skip_bytes") == 0) opt_skip_bytes = 1;
+            else if (strcmp(p, "count_bytes") == 0) opt_count_bytes = 1;
+            else if (strcmp(p, "fullblock") == 0) opt_fullblock = 1;
+            else if (strcmp(p, "direct") == 0 || strcmp(p, "nonblock") == 0 ||
+                     strcmp(p, "noatime") == 0 || strcmp(p, "nocache") == 0 ||
+                     strcmp(p, "noctty") == 0 || strcmp(p, "nofollow") == 0 ||
+                     strcmp(p, "binary") == 0 || strcmp(p, "text") == 0) {
+                /* accepted for compatibility */
+            } else {
+                cu_error(0, 0, "invalid input flag '%s'", p);
+                rc = -1;
+            }
+        } else {
+            if (strcmp(p, "append") == 0) opt_append = 1;
+            else if (strcmp(p, "seek_bytes") == 0) opt_seek_bytes = 1;
+            else if (strcmp(p, "notrunc") == 0) opt_notrunc = 1;
+            else if (strcmp(p, "nocreat") == 0) opt_nocreat = 1;
+            else if (strcmp(p, "excl") == 0) opt_excl = 1;
+            else if (strcmp(p, "direct") == 0 || strcmp(p, "nonblock") == 0 ||
+                     strcmp(p, "noatime") == 0 || strcmp(p, "nocache") == 0 ||
+                     strcmp(p, "sync") == 0 || strcmp(p, "dsync") == 0) {
+                /* accepted for compatibility */
+            } else {
+                cu_error(0, 0, "invalid output flag '%s'", p);
+                rc = -1;
+            }
+        }
+        if (!comma) break;
+        p = comma + 1;
+    }
+    free(copy);
+    return rc;
+}
+
+static int parse_status(const char *s)
+{
+    if (strcmp(s, "none") == 0) { opt_status_none = 1; return 0; }
+    if (strcmp(s, "noxfer") == 0) { opt_status_noxfer = 1; return 0; }
+    if (strcmp(s, "progress") == 0) return 0;
+    cu_error(0, 0, "invalid status '%s'", s);
+    return -1;
 }
 
 static int parse_conv(const char *s)
@@ -212,10 +267,14 @@ int main(int argc, char **argv)
     unsigned long long skip_blocks = 0, seek_blocks = 0;
     size_t outlen = 0;
     unsigned long long blocks_done = 0;
+    struct timespec tstart, tend;
     struct conv_state cs;
     int conv_active;
+    int posix;
 
     cu_init(argv[0]);
+    posix = strcmp(cu_profile_name(), "posix") == 0;
+    clock_gettime(CLOCK_MONOTONIC, &tstart);
     memset(&cs, 0, sizeof cs);
     for (i = 1; i < argc; i++) {
         char *arg = argv[i];
@@ -243,7 +302,22 @@ int main(int argc, char **argv)
         else if (KEY("skip")) { if (parse_num(val, &skip_blocks) != 0) { cu_error(0, 0, "invalid skip '%s'", val); return 1; } }
         else if (KEY("seek")) { if (parse_num(val, &seek_blocks) != 0) { cu_error(0, 0, "invalid seek '%s'", val); return 1; } }
         else if (KEY("conv")) { if (parse_conv(val) != 0) return 1; }
-        else if (KEY("files")) { /* not implemented; ignore target count */ }
+        else if (KEY("iflag")) {
+            if (posix) { cu_error(0, 0, "unknown operand '%s'", arg); return 1; }
+            if (parse_flag_list(val, 0) != 0) return 1;
+        }
+        else if (KEY("oflag")) {
+            if (posix) { cu_error(0, 0, "unknown operand '%s'", arg); return 1; }
+            if (parse_flag_list(val, 1) != 0) return 1;
+        }
+        else if (KEY("status")) {
+            if (posix) { cu_error(0, 0, "unknown operand '%s'", arg); return 1; }
+            if (parse_status(val) != 0) return 1;
+        }
+        else if (KEY("files")) {
+            if (posix) { cu_error(0, 0, "unknown operand '%s'", arg); return 1; }
+            /* not implemented; ignore target count */
+        }
         else { cu_error(0, 0, "unknown operand '%s'", arg); return 1; }
 #undef KEY
     }
@@ -277,6 +351,7 @@ int main(int argc, char **argv)
         if (!opt_nocreat) flags |= O_CREAT;
         if (!opt_notrunc) flags |= O_TRUNC;
         if (opt_excl) flags |= O_EXCL;
+        if (opt_append) flags |= O_APPEND;
         ofd = open(out_path, flags, 0666);
         if (ofd < 0) { cu_error(1, errno, "%s", out_path); return 1; }
     }
@@ -286,7 +361,8 @@ int main(int argc, char **argv)
             cu_error(1, 0, "seek offset too large");
             return 1;
         }
-        off = (off_t)(seek_blocks * (unsigned long long)obs);
+        if (opt_seek_bytes) off = (off_t)seek_blocks;
+        else off = (off_t)(seek_blocks * (unsigned long long)obs);
         if (lseek(ofd, off, SEEK_SET) < 0) {
             cu_error(1, errno, "cannot seek output");
             return 1;
@@ -297,26 +373,84 @@ int main(int argc, char **argv)
     conv_active = opt_block || opt_unblock;
     if (conv_active) cs.rec = cu_xmalloc((size_t)cbs + 2);
 
-    /* Skip input blocks. */
+    /* Skip input blocks or bytes. On a regular file, seek instead of reading. */
     {
         unsigned long long left = skip_blocks;
+        if (left > 0) {
+            int seeked = 0;
+            if (left <= (unsigned long long)LLONG_MAX) {
+                unsigned long long amount = left;
+                struct stat st;
+                off_t off;
+                if (!opt_skip_bytes) {
+                    if (left <= (unsigned long long)LLONG_MAX / ibs)
+                        amount = left * (unsigned long long)ibs;
+                    else
+                        amount = (unsigned long long)LLONG_MAX;
+                }
+                if (amount <= (unsigned long long)LLONG_MAX &&
+                    fstat(ifd, &st) == 0 && S_ISREG(st.st_mode)) {
+                    off = (off_t)amount;
+                    if ((unsigned long long)off == amount && lseek(ifd, off, SEEK_CUR) >= 0) {
+                        seeked = 1;
+                        left = 0;
+                    }
+                }
+            }
+            if (!seeked) {
         while (left > 0) {
-            ssize_t n = read(ifd, inbuf, (size_t)ibs);
+            size_t want = (size_t)ibs;
+            ssize_t n;
+            if (opt_skip_bytes && left < (unsigned long long)want) want = (size_t)left;
+            n = read(ifd, inbuf, want);
             if (n < 0) {
                 if (errno == EINTR) continue;
                 cu_error(1, errno, "read error");
                 return 1;
             }
             if (n == 0) break;
-            left--;
+            if (opt_skip_bytes) left -= (unsigned long long)n;
+            else left--;
+        }
+            }
         }
     }
 
     for (;;) {
         ssize_t n;
         int read_err = 0;
-        if (have_count && blocks_done >= count_blocks) break;
-        n = read(ifd, inbuf, (size_t)ibs);
+        size_t want = (size_t)ibs;
+        if (have_count) {
+            if (!opt_count_bytes && blocks_done >= count_blocks) break;
+            if (opt_count_bytes) {
+                if (count_blocks == 0) break;
+                if (count_blocks < (unsigned long long)want) want = (size_t)count_blocks;
+            }
+        }
+        if (opt_fullblock) {
+            size_t got = 0;
+            while (got < want) {
+                ssize_t r = read(ifd, inbuf + got, want - got);
+                if (r < 0) {
+                    if (errno == EINTR) continue;
+                    cu_error(0, errno, "read error");
+                    if (!opt_noerror) { status = 1; }
+                    read_err = 1;
+                    break;
+                }
+                if (r == 0) break;
+                got += (size_t)r;
+            }
+            if (status) break;
+            if (got == 0 && read_err) {
+                memset(inbuf, 0, want);
+                n = (ssize_t)want;
+            } else {
+                n = (ssize_t)got;
+            }
+        } else {
+            n = read(ifd, inbuf, want);
+        }
         if (n < 0) {
             if (errno == EINTR) continue;
             cu_error(0, errno, "read error");
@@ -326,7 +460,8 @@ int main(int argc, char **argv)
         } else if (n == 0) {
             break;
         }
-        blocks_done++;
+        if (opt_count_bytes) count_blocks -= (unsigned long long)n;
+        else blocks_done++;
         if (n == (ssize_t)ibs) in_full++;
         else in_part++;
         if (opt_lcase || opt_ucase) {
@@ -391,8 +526,26 @@ int main(int argc, char **argv)
     }
     if (ifd != STDIN_FILENO && close(ifd) != 0) { cu_error(0, errno, "close input"); status = 1; }
     if (ofd != STDOUT_FILENO && close(ofd) != 0) { cu_error(0, errno, "close output"); status = 1; }
-    fprintf(stderr, "%d+%d records in\n%d+%d records out\n%llu bytes copied\n",
-            in_full, in_part, out_full, out_part, total_out);
+    clock_gettime(CLOCK_MONOTONIC, &tend);
+    if (!opt_status_none) {
+        double sec = (double)(tend.tv_sec - tstart.tv_sec) +
+                     (double)(tend.tv_nsec - tstart.tv_nsec) / 1e9;
+        double rate;
+        const char *unit;
+        double shown;
+        if (sec <= 0.0) sec = 1e-9;
+        rate = (double)total_out / sec;
+        if (rate >= 1e9) { unit = "GB/s"; shown = rate / 1e9; }
+        else if (rate >= 1e6) { unit = "MB/s"; shown = rate / 1e6; }
+        else { unit = "kB/s"; shown = rate / 1e3; }
+        if (opt_status_noxfer)
+            fprintf(stderr, "%d+%d records in\n%d+%d records out\n",
+                    in_full, in_part, out_full, out_part);
+        else if (shown == 0.0) fprintf(stderr, "%d+%d records in\n%d+%d records out\n%llu bytes copied, %g s, 0.0 kB/s\n",
+                                 in_full, in_part, out_full, out_part, total_out, sec);
+        else fprintf(stderr, "%d+%d records in\n%d+%d records out\n%llu bytes copied, %g s, %.3g %s\n",
+                     in_full, in_part, out_full, out_part, total_out, sec, shown, unit);
+    }
     free(inbuf);
     free(outbuf);
     free(cs.rec);

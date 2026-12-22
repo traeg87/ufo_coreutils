@@ -17,7 +17,9 @@ jobs:
           sh ./tests/edge.sh
           sh ./tests/fuzz.sh
           sh ./tests/traceability.sh
+          sh ./tests/extra.sh
           sh ./tests/differential.sh
+          sh ./tests/extra-diff.sh
 
   linux-clang:
     runs-on: ubuntu-latest
@@ -33,7 +35,9 @@ jobs:
           sh ./tests/edge.sh
           sh ./tests/fuzz.sh
           sh ./tests/traceability.sh
+          sh ./tests/extra.sh
           sh ./tests/differential.sh
+          sh ./tests/extra-diff.sh
 
   linux-32bit:
     runs-on: ubuntu-latest
@@ -48,12 +52,20 @@ jobs:
           CFLAGS: -m32 -O2 -g
         run: |
           sh ./configure
+          grep -q '^ABI_LONG=4$' config.mk
           WERROR=1 sh ./build.sh
           sh ./tests/run.sh
           sh ./tests/edge.sh
           sh ./tests/fuzz.sh
           sh ./tests/traceability.sh
+          sh ./tests/extra.sh
           sh ./tests/differential.sh
+          sh ./tests/extra-diff.sh
+
+      - name: Build, test and package separate 32-bit tree
+        run: |
+          sh ./tests/32bit.sh
+          sh ./package-32.sh
 
   linux-arm64:
     runs-on: ubuntu-24.04-arm
@@ -67,7 +79,9 @@ jobs:
           sh ./tests/edge.sh
           sh ./tests/fuzz.sh
           sh ./tests/traceability.sh
+          sh ./tests/extra.sh
           sh ./tests/differential.sh
+          sh ./tests/extra-diff.sh
 
   linux-musl:
     runs-on: ubuntu-latest
@@ -84,6 +98,7 @@ jobs:
           sh ./tests/edge.sh
           sh ./tests/fuzz.sh
           sh ./tests/traceability.sh
+          sh ./tests/extra.sh
 
   linux-sanitizers:
     runs-on: ubuntu-latest
@@ -99,7 +114,9 @@ jobs:
           ASAN_OPTIONS=detect_leaks=1 sh ./tests/edge.sh
           ASAN_OPTIONS=detect_leaks=1 sh ./tests/fuzz.sh
           sh ./tests/traceability.sh
+          sh ./tests/extra.sh
           sh ./tests/differential.sh
+          sh ./tests/extra-diff.sh
 
   macos:
     runs-on: macos-latest
@@ -113,7 +130,9 @@ jobs:
           sh ./tests/edge.sh
           sh ./tests/fuzz.sh
           sh ./tests/traceability.sh
+          sh ./tests/extra.sh
           sh ./tests/differential.sh
+          sh ./tests/extra-diff.sh
 
   freebsd:
     runs-on: ubuntu-latest
@@ -130,7 +149,9 @@ jobs:
             sh ./tests/edge.sh
             sh ./tests/fuzz.sh
             sh ./tests/traceability.sh
+            sh ./tests/extra.sh
             sh ./tests/differential.sh
+            sh ./tests/extra-diff.sh
 
   netbsd:
     runs-on: ubuntu-latest
@@ -147,7 +168,9 @@ jobs:
             sh ./tests/edge.sh
             sh ./tests/fuzz.sh
             sh ./tests/traceability.sh
+            sh ./tests/extra.sh
             sh ./tests/differential.sh
+            sh ./tests/extra-diff.sh
 
   openbsd:
     runs-on: ubuntu-latest
@@ -164,7 +187,9 @@ jobs:
             sh ./tests/edge.sh
             sh ./tests/fuzz.sh
             sh ./tests/traceability.sh
+            sh ./tests/extra.sh
             sh ./tests/differential.sh
+            sh ./tests/extra-diff.sh
 
   linux-s390x:
     runs-on: ubuntu-latest
@@ -191,3 +216,4 @@ jobs:
           sh ./tests/edge.sh
           sh ./tests/fuzz.sh
           sh ./tests/traceability.sh
+          sh ./tests/extra.sh

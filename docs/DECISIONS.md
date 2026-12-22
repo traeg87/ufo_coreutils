@@ -43,6 +43,8 @@ POSIX leaves open. Where a choice affects observable output, it is listed here.
   starts at that offset and addresses begin there, as with `-j`. Common POSIX type
   strings and legacy `-bcdosx` flags are implemented; float formatting and octal
   output for high bytes in `-a` are implementation formatting choices.
+- **`stdbuf` under ASan.** The preload library is built without sanitizer flags so unsanitized commands can load it. In ASan builds, `stdbuf` adds `verify_asan_link_order=0` to `ASAN_OPTIONS` so sanitized commands also accept the preloaded library.
+- **`ptx` narrow widths.** When context does not fit, the tool wraps context at word boundaries into tail, before, key/after, and head fields, and adds the `-F` flag string to truncated fields. `-G` uses traditional field capacities while keeping the flag text. One edge remains: with `-A` at a large width, a multi-word head whose first word is dropped can differ. This is recorded in `docs/extra/DIFFERENTIAL.md`.
 - **`pr` tabs.** `-e` expands the named input tab character at the requested gap.
   `-i` converts runs of spaces in the input line to the named output tab character
   where a tab stop is reached.

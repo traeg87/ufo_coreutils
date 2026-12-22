@@ -1,0 +1,13 @@
+.TH LOOK 1 "December 22, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+look \- display lines beginning with a string
+.SH SYNOPSIS
+.B look [\-adf] [\-t term] string [file ...]
+.SH DESCRIPTION
+Print lines from a sorted file that begin with a string. Options: -a use alternate dictionary, -d compare only letters, digits and blanks, -f ignore case, -t terminator.
+.PP
+Options: -a, -d, -f, -t char, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/look.md for the white-room specification and limits.
+.SH SEE ALSO
+.BR coreutils (1)

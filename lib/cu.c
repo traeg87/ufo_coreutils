@@ -1,3 +1,4 @@
+#define CU_NO_INIT_MACRO 1
 #include "cu.h"
 
 #include <errno.h>
@@ -5,6 +6,7 @@
 #include <grp.h>
 #include <pwd.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -17,6 +19,17 @@ void cu_init(const char *argv0)
     if (!argv0) return;
     slash = strrchr(argv0, '/');
     cu_prog = slash ? slash + 1 : argv0;
+}
+
+void cu_init_argv(int argc, char **argv)
+{
+    if (argc > 0) cu_init(argv[0]);
+    cu_handle_early_args(argc, argv);
+}
+
+const char *cu_profile_name(void)
+{
+    return CU_PROFILE_NAME;
 }
 
 void cu_error(int status, int errnum, const char *fmt, ...)
@@ -124,6 +137,51 @@ int cu_parse_ll(const char *s, long long *out)
     return 0;
 }
 
+static int parse_block_size_value(const char *s, unsigned long long *out)
+{
+    char *ep;
+    unsigned long long v, mult = 1;
+    if (!s || !*s) return -1;
+    errno = 0;
+    v = strtoull(s, &ep, 10);
+    if (errno || ep == s || v == 0) return -1;
+    if (*ep) {
+        if (strcmp(ep, "b") == 0) mult = 512;
+        else if (strcmp(ep, "c") == 0) mult = 1;
+        else if (strcmp(ep, "w") == 0) mult = 2;
+        else if (strcmp(ep, "k") == 0 || strcmp(ep, "K") == 0 || strcmp(ep, "KiB") == 0) mult = 1024;
+        else if (strcmp(ep, "KB") == 0) mult = 1000;
+        else if (strcmp(ep, "m") == 0 || strcmp(ep, "M") == 0 || strcmp(ep, "MiB") == 0) mult = 1024ULL * 1024;
+        else if (strcmp(ep, "MB") == 0) mult = 1000000ULL;
+        else if (strcmp(ep, "g") == 0 || strcmp(ep, "G") == 0 || strcmp(ep, "GiB") == 0) mult = 1024ULL * 1024 * 1024;
+        else if (strcmp(ep, "GB") == 0) mult = 1000000000ULL;
+        else if (strcmp(ep, "t") == 0 || strcmp(ep, "T") == 0 || strcmp(ep, "TiB") == 0) mult = 1024ULL * 1024 * 1024 * 1024;
+        else if (strcmp(ep, "TB") == 0) mult = 1000000000000ULL;
+        else return -1;
+    }
+    if (v > UINT64_MAX / mult) return -1;
+    *out = v * mult;
+    return 0;
+}
+
+unsigned long long cu_block_size_env(const char *specific)
+{
+    const char *vars[4];
+    int i;
+    unsigned long long v = 0;
+    vars[0] = specific;
+    vars[1] = "BLOCK_SIZE";
+    vars[2] = "BLOCKSIZE";
+    vars[3] = NULL;
+    for (i = 0; vars[i]; i++) {
+        const char *s;
+        if (!vars[i]) continue;
+        s = getenv(vars[i]);
+        if (s && parse_block_size_value(s, &v) == 0) return v;
+    }
+    return 0;
+}
+
 char *cu_slurp_fd(int fd, size_t *len_out)
 {
     size_t cap = 8192, len = 0;
@@ -131,6 +189,11 @@ char *cu_slurp_fd(int fd, size_t *len_out)
     for (;;) {
         ssize_t n;
         if (len == cap) {
+            if (cap > (SIZE_MAX - 1) / 2) {
+                free(buf);
+                errno = ENOMEM;
+                return NULL;
+            }
             cap *= 2;
             buf = cu_xrealloc(buf, cap + 1);
         }
@@ -168,18 +231,18 @@ int cu_write_file(const char *path, const void *data, size_t len, mode_t mode)
 
 char *cu_uid_name(uid_t uid)
 {
-    static char buf[32];
+    char buf[32];
     struct passwd *pw = getpwuid(uid);
-    if (pw && pw->pw_name) return pw->pw_name;
+    if (pw && pw->pw_name) return cu_xstrdup(pw->pw_name);
     snprintf(buf, sizeof buf, "%lu", (unsigned long)uid);
-    return buf;
+    return cu_xstrdup(buf);
 }
 
 char *cu_gid_name(gid_t gid)
 {
-    static char buf[32];
+    char buf[32];
     struct group *gr = getgrgid(gid);
-    if (gr && gr->gr_name) return gr->gr_name;
+    if (gr && gr->gr_name) return cu_xstrdup(gr->gr_name);
     snprintf(buf, sizeof buf, "%lu", (unsigned long)gid);
-    return buf;
+    return cu_xstrdup(buf);
 }

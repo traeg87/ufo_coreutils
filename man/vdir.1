@@ -1,0 +1,17 @@
+.TH VDIR 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+vdir \- list directory contents in long format
+.SH SYNOPSIS
+.B vdir [OPTION]... [FILE]...
+.SH DESCRIPTION
+List information about the FILEs (the current directory by default). This is a GNU profile command that uses the shared
+.B ls
+implementation. The default output layout is long format (like
+.BR "ls -l" ).
+.PP
+\fBOptions and operands:\fR shared ls options; explicit format options override the long default. See docs/extra/vdir.md for details.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name.
+.SH SEE ALSO
+.BR ls (1),
+.BR dir (1)

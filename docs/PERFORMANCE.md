@@ -21,17 +21,23 @@ sh ./configure && WERROR=1 sh ./build.sh
 python3 tests/bench.py 32
 ```
 
-## Results (2026-12-20)
+## Results (2026-12-22)
 
 | Operation | Ours (ms) | Host (ms) | Ours / host |
 | --- | ---: | ---: | ---: |
-| `cat` 32 MiB | 4.00 | 4.63 | 0.86 |
-| `wc -l -w -c` 32 MiB | 47.88 | 90.36 | 0.53 |
-| `head -c 1M` | 0.88 | 1.01 | 0.88 |
-| `tail -c 1M` | 0.60 | 0.91 | 0.67 |
-| `cp` 32 MiB | 18.05 | 17.89 | 1.01 |
-| `split -l 50000` 32 MiB | 40.76 | 25.34 | 1.61 |
-| `sort` 200k lines | 415.90 | 146.93 | 2.83 |
+| `cat` 32 MiB | 4.55 | 4.34 | 1.05 |
+| `wc -l -w -c` 32 MiB | 44.16 | 93.56 | 0.47 |
+| `head -c 1M` | 0.82 | 0.91 | 0.90 |
+| `tail -c 1M` | 0.70 | 0.81 | 0.87 |
+| `cp` 32 MiB | 17.76 | 22.84 | 0.78 |
+| `split -l 50000` 32 MiB | 38.55 | 26.33 | 1.46 |
+| `sort` 200k lines | 255.97 | 148.51 | 1.72 |
+
+A repeat 32 MiB run after the Phase 3 and Phase 4 changes gave: `cat` 1.00x,
+`wc` 0.52x, `head` 1.04x, `tail` 0.78x, `cp` 0.97x, `split` 1.34x, and `sort`
+1.83x. All measured paths stay under the 2x target.
+
+Earlier results (2026-12-20) had `sort` at 415.90 ms (2.83x host).
 
 ## Changes made from this pass
 
@@ -44,3 +50,7 @@ python3 tests/bench.py 32
   the same order of magnitude on the test input. No platform-specific fast path is
   added, as required by `PLAN.md`.
 - `split` also now rejects a zero line or byte count, matching the host tools.
+- `sort` now avoids key filtering allocations for plain whole-line compares and
+  uses a byte comparison in C and C.UTF-8 collation. The 200k-line test moved
+  from 415.90 ms to 255.97 ms (1.72x host, under the 2x target). Other paths in
+  the table are within the target.

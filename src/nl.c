@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <ctype.h>
+#include <limits.h>
 #include <regex.h>
 #include <stdlib.h>
 #include <string.h>
@@ -177,12 +178,20 @@ int main(int argc, char **argv)
             }
             if (should_number(t, line)) {
                 print_number(num, width, sep, fmt);
+                fputs(line, stdout);
+                if (had_nl) putchar('\n');
+                if ((incr > 0 && num > LLONG_MAX - incr) ||
+                    (incr < 0 && num < LLONG_MIN - incr)) {
+                    cu_error(0, 0, "line number overflow");
+                    status = 1;
+                    break;
+                }
                 num += incr;
             } else {
                 print_blank(width, sep);
+                fputs(line, stdout);
+                if (had_nl) putchar('\n');
             }
-            fputs(line, stdout);
-            if (had_nl) putchar('\n');
         }
     }
     (void)blank_counted;

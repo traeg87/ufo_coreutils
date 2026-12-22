@@ -1,0 +1,17 @@
+.TH DIR 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+dir \- list directory contents in columns
+.SH SYNOPSIS
+.B dir [OPTION]... [FILE]...
+.SH DESCRIPTION
+List information about the FILEs (the current directory by default). This is a GNU profile command that uses the shared
+.B ls
+implementation. The default output layout is vertical columns (like
+.BR "ls -C" ).
+.PP
+\fBOptions and operands:\fR shared ls options; explicit format options override the column default. See docs/extra/dir.md for details.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name.
+.SH SEE ALSO
+.BR ls (1),
+.BR vdir (1)

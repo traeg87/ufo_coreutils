@@ -1,0 +1,11 @@
+.TH SHRED 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+shred - overwrite files to hide their contents
+.SH SYNOPSIS
+.B shred [-f] [-n iterations] [--random-source=file] [-s size] [-u] [-v] [-x] [-z] file...
+.SH DESCRIPTION
+Overwrite each FILE repeatedly with random data. With -u remove the files after overwriting. Files are not created.
+.PP
+Options and operands: -f/--force, -n/--iterations=N, --random-source=FILE, -s/--size=N, -u/--remove, -v/--verbose, -x/--exact, -z/--zero, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/shred.md for the white-room specification and black-room triage notes.

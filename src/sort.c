@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 struct flags {
-    int b, d, f, i, n;
+    int b, d, f, i, n, v, g, h, M, R;
 };
 
 struct key {
@@ -21,6 +21,8 @@ struct key {
 
 static struct flags gflags;
 static int grev, unique_flag, check_flag, check_quiet, merge_flag;
+static int stable_flag, zero_term, debug_flag;
+static const char *temp_dir_opt, *files0_from;
 static int delim = -1;
 static struct key *keys;
 static size_t nkeys;
@@ -55,7 +57,6 @@ static void field_bounds(const char *s, long long field, size_t *fs, size_t *fe)
         size_t i = 0;
         long long f;
         if (field <= 1) {
-            /* Field 1 starts at the beginning and includes leading blanks. */
             *fs = 0;
             while (i < len && blank_ch((unsigned char)s[i])) i++;
             while (i < len && !blank_ch((unsigned char)s[i])) i++;
@@ -66,7 +67,6 @@ static void field_bounds(const char *s, long long field, size_t *fs, size_t *fe)
         while (i < len && !blank_ch((unsigned char)s[i])) i++;
         for (f = 2; f <= field; f++) {
             if (f == field) {
-                /* Later fields include the blanks after the previous field. */
                 *fs = i;
                 while (i < len && blank_ch((unsigned char)s[i])) i++;
                 while (i < len && !blank_ch((unsigned char)s[i])) i++;
@@ -155,13 +155,141 @@ static char *filter_key(const char *s, size_t st, size_t en, const struct flags 
     return out;
 }
 
+static int version_cmp(const char *a, const char *b)
+{
+    const unsigned char *p = (const unsigned char *)a;
+    const unsigned char *q = (const unsigned char *)b;
+    while (*p && *q) {
+        if (*p == '~' || *q == '~') {
+            if (*p != *q) return *p == '~' ? -1 : 1;
+            p++; q++;
+            continue;
+        }
+        if (isdigit(*p) && isdigit(*q)) {
+            const unsigned char *ps = p, *qs = q;
+            size_t pl, ql;
+            while (*p == '0') p++;
+            while (*q == '0') q++;
+            ps = p; qs = q;
+            while (isdigit(*p)) p++;
+            while (isdigit(*q)) q++;
+            pl = (size_t)(p - ps); ql = (size_t)(q - qs);
+            if (pl != ql) return pl < ql ? -1 : 1;
+            {
+                int c = memcmp(ps, qs, pl);
+                if (c != 0) return c < 0 ? -1 : 1;
+            }
+            continue;
+        }
+        if (*p != *q) return *p < *q ? -1 : 1;
+        p++; q++;
+    }
+    if (*p == '~' || *q == '~') return *p == '~' ? -1 : 1;
+    if (*p == *q) return 0;
+    return *p ? 1 : -1;
+}
+
+static int c_collate;
+
+static int plain_compare(const char *a, const char *b)
+{
+    int r = c_collate ? strcmp(a, b) : strcoll(a, b);
+    return (r > 0) - (r < 0);
+}
+
+static unsigned long long hash_key(const char *s, size_t st, size_t en)
+{
+    unsigned long long h = 1469598103934665603ULL;
+    size_t i;
+    for (i = st; i < en; i++) {
+        h ^= (unsigned char)s[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static long double human_value(const char *s, size_t st, size_t en)
+{
+    char *tmp = cu_xstrndup(s + st, en - st);
+    char *p = tmp, *end;
+    long double v;
+    int exp = 0;
+    while (*p == ' ' || *p == '\t') p++;
+    errno = 0;
+    v = strtold(p, &end);
+    if (end == p) { free(tmp); return 0.0L; }
+    while (*end == ' ' || *end == '\t') end++;
+    switch (*end) {
+    case 'k': case 'K': exp = 1; break;
+    case 'm': case 'M': exp = 2; break;
+    case 'g': case 'G': exp = 3; break;
+    case 't': case 'T': exp = 4; break;
+    case 'p': case 'P': exp = 5; break;
+    case 'e': case 'E': exp = 6; break;
+    case 'z': case 'Z': exp = 7; break;
+    case 'y': case 'Y': exp = 8; break;
+    default: break;
+    }
+    while (exp-- > 0) v *= 1024.0L;
+    free(tmp);
+    return v;
+}
+
+static int month_rank(const char *s, size_t st, size_t en)
+{
+    static const char *names[] = { "jan", "feb", "mar", "apr", "may", "jun",
+                                    "jul", "aug", "sep", "oct", "nov", "dec" };
+    char b[4];
+    size_t i, j;
+    while (st < en && (s[st] == ' ' || s[st] == '\t')) st++;
+    for (j = 0; j < 3 && st + j < en; j++) b[j] = (char)tolower((unsigned char)s[st + j]);
+    b[j] = '\0';
+    if (j < 3) return 0;
+    for (i = 0; i < 12; i++) if (strcmp(b, names[i]) == 0) return (int)i + 1;
+    return 0;
+}
+
 static int key_compare(const char *a, const char *b, const struct key *k)
 {
     size_t sa, ea, sb, eb;
     int r;
     key_bounds(a, k, &sa, &ea);
     key_bounds(b, k, &sb, &eb);
-    if (k->fl.n) {
+    if (!k->fl.v && !k->fl.n && !k->fl.b && !k->fl.d && !k->fl.f && !k->fl.i &&
+        !k->fl.g && !k->fl.h && !k->fl.M && !k->fl.R &&
+        ea == strlen(a + sa) && eb == strlen(b + sb)) {
+        r = plain_compare(a + sa, b + sb);
+        return k->rev ? -r : r;
+    }
+    if (k->fl.g) {
+        char *fa = cu_xstrndup(a + sa, ea - sa);
+        char *fb = cu_xstrndup(b + sb, eb - sb);
+        char *pa = fa, *pb = fb;
+        long double va, vb;
+        while (*pa == ' ' || *pa == '\t') pa++;
+        while (*pb == ' ' || *pb == '\t') pb++;
+        va = strtold(pa, NULL);
+        vb = strtold(pb, NULL);
+        free(fa);
+        free(fb);
+        r = (va > vb) - (va < vb);
+    } else if (k->fl.h) {
+        long double va = human_value(a, sa, ea);
+        long double vb = human_value(b, sb, eb);
+        r = (va > vb) - (va < vb);
+    } else if (k->fl.M) {
+        r = month_rank(a, sa, ea) - month_rank(b, sb, eb);
+    } else if (k->fl.R) {
+        unsigned long long ha = hash_key(a, sa, ea);
+        unsigned long long hb = hash_key(b, sb, eb);
+        r = (ha > hb) - (ha < hb);
+    } else if (k->fl.v) {
+        char *fa = cu_xstrndup(a + sa, ea - sa);
+        char *fb = cu_xstrndup(b + sb, eb - sb);
+        r = version_cmp(fa, fb);
+        free(fa);
+        free(fb);
+    } else if (k->fl.n) {
         long double va = numeric_value(a, sa, ea);
         long double vb = numeric_value(b, sb, eb);
         r = (va > vb) - (va < vb);
@@ -197,7 +325,13 @@ static int whole_line_compare_keyonly(const char *a, const char *b)
 
 static int line_compare(const char *a, const char *b)
 {
-    int r = whole_line_compare_keyonly(a, b);
+    int r;
+    if (nkeys == 0 && !gflags.b && !gflags.d && !gflags.f && !gflags.i &&
+        !gflags.n && !gflags.v && !gflags.g && !gflags.h && !gflags.M && !gflags.R) {
+        r = plain_compare(a, b);
+        return grev ? -r : r;
+    }
+    r = whole_line_compare_keyonly(a, b);
     if (r) return r;
     if (unique_flag) return 0;
     r = strcmp(a, b);
@@ -239,10 +373,10 @@ static int parse_key(const char *spec, struct key *k)
     memset(k, 0, sizeof *k);
     k->fl = gflags;
     if (parse_pos(&p, &k->f1, 0) != 0) return -1;
-            if (*p == '.') {
-            p++;
-            if (parse_pos(&p, &k->c1, 0) != 0) return -1;
-        }
+    if (*p == '.') {
+        p++;
+        if (parse_pos(&p, &k->c1, 0) != 0) return -1;
+    }
     while (*p && *p != ',') {
         switch (*p) {
         case 'b': k->fl.b = 1; break;
@@ -250,6 +384,7 @@ static int parse_key(const char *spec, struct key *k)
         case 'f': k->fl.f = 1; break;
         case 'i': k->fl.i = 1; break;
         case 'n': k->fl.n = 1; break;
+        case 'V': k->fl.v = 1; break;
         case 'r': saw_r = 1; break;
         default: return -1;
         }
@@ -269,6 +404,11 @@ static int parse_key(const char *spec, struct key *k)
             case 'f': k->fl.f = 1; break;
             case 'i': k->fl.i = 1; break;
             case 'n': k->fl.n = 1; break;
+            case 'g': k->fl.g = 1; break;
+            case 'h': k->fl.h = 1; break;
+            case 'M': k->fl.M = 1; break;
+            case 'R': k->fl.R = 1; break;
+            case 'V': k->fl.v = 1; break;
             case 'r': saw_r = 1; break;
             default: return -1;
             }
@@ -284,38 +424,6 @@ struct lines {
     size_t n, cap;
 };
 
-static int read_lines(const char *path, struct lines *out)
-{
-    FILE *fp;
-    char *line = NULL;
-    size_t cap = 0;
-    ssize_t len;
-    int is_stdin = (!path || strcmp(path, "-") == 0);
-
-    if (is_stdin) fp = stdin;
-    else {
-        fp = fopen(path, "r");
-        if (!fp) { cu_error(0, errno, "%s", path); return -1; }
-    }
-    while ((len = getline(&line, &cap, fp)) >= 0) {
-        if (len > 0 && line[len - 1] == '\n') line[--len] = '\0';
-        if (out->n == out->cap) {
-            out->cap = out->cap ? out->cap * 2 : 1024;
-            out->v = cu_xrealloc(out->v, out->cap * sizeof *out->v);
-        }
-        out->v[out->n++] = cu_xstrdup(line);
-    }
-    if (ferror(fp)) {
-        cu_error(0, errno, "%s: read error", is_stdin ? "standard input" : path);
-        free(line);
-        if (!is_stdin) fclose(fp);
-        return -1;
-    }
-    free(line);
-    if (!is_stdin) fclose(fp);
-    return 0;
-}
-
 static int qcmp(const void *a, const void *b)
 {
     const char *sa = *(const char *const *)a;
@@ -323,6 +431,33 @@ static int qcmp(const void *a, const void *b)
     return line_compare(sa, sb);
 }
 
+static void stable_sort(char **v, char **tmp, size_t n)
+{
+    size_t mid, i, j, k;
+    if (n < 2) return;
+    mid = n / 2;
+    stable_sort(v, tmp, mid);
+    stable_sort(v + mid, tmp, n - mid);
+    i = 0; j = mid; k = 0;
+    while (i < mid && j < n) {
+        if (line_compare(v[i], v[j]) <= 0) tmp[k++] = v[i++];
+        else tmp[k++] = v[j++];
+    }
+    while (i < mid) tmp[k++] = v[i++];
+    while (j < n) tmp[k++] = v[j++];
+    memcpy(v, tmp, n * sizeof *v);
+}
+
+static void sort_lines(char **v, size_t n)
+{
+    if (stable_flag && n > 1) {
+        char **tmp = cu_xmalloc(n * sizeof *tmp);
+        stable_sort(v, tmp, n);
+        free(tmp);
+    } else if (n > 1) {
+        qsort(v, n, sizeof *v, qcmp);
+    }
+}
 
 struct merge_src {
     FILE *fp;
@@ -333,7 +468,7 @@ struct merge_src {
 
 static int read_next_line(struct merge_src *m)
 {
-    ssize_t len = getline(&m->line, &m->cap, m->fp);
+    ssize_t len = getdelim(&m->line, &m->cap, zero_term ? '\0' : '\n', m->fp);
     if (len < 0) {
         if (ferror(m->fp)) {
             cu_error(0, errno, "read error");
@@ -342,12 +477,12 @@ static int read_next_line(struct merge_src *m)
         m->active = 0;
         return 0;
     }
-    if (len > 0 && m->line[len - 1] == '\n') m->line[--len] = '\0';
+    if (len > 0 && m->line[len - 1] == (zero_term ? '\0' : '\n')) m->line[--len] = '\0';
     m->active = 1;
     return 0;
 }
 
-/* Streaming k-way merge for -m. Returns 0 on success, 2 on I/O error. */
+/* Streaming k-way merge. Returns 0 on success, 2 on I/O error. */
 static int merge_streams(int nfiles, char **files, const char *opath)
 {
     struct merge_src *src = cu_xcalloc((size_t)(nfiles > 0 ? nfiles : 1), sizeof *src);
@@ -388,7 +523,7 @@ static int merge_streams(int nfiles, char **files, const char *opath)
         if (unique_flag && prev && whole_line_compare_keyonly(prev, src[best].line) == 0) {
             /* duplicate key: skip */
         } else {
-            if (fputs(src[best].line, out) == EOF || fputc('\n', out) == EOF) {
+            if (fputs(src[best].line, out) == EOF || fputc(zero_term ? '\0' : '\n', out) == EOF) {
                 cu_error(0, errno, "write error");
                 rc = 2;
                 break;
@@ -415,15 +550,320 @@ static int merge_streams(int nfiles, char **files, const char *opath)
     return rc;
 }
 
+/* External merge support. Chunks larger than the memory limit are sorted and
+   written to temporary files, then merged in streaming passes. */
+static char **tmp_files;
+static size_t ntmp_files, cap_tmp_files;
+static size_t cur_mem;
+static size_t mem_limit = 32u * 1024u * 1024u;
+
+static void remember_tmp(char *path)
+{
+    if (ntmp_files == cap_tmp_files) {
+        cap_tmp_files = cap_tmp_files ? cap_tmp_files * 2 : 8;
+        tmp_files = cu_xrealloc(tmp_files, cap_tmp_files * sizeof *tmp_files);
+    }
+    tmp_files[ntmp_files++] = path;
+}
+
+static char *make_temp_path(void)
+{
+    const char *dir = temp_dir_opt ? temp_dir_opt : getenv("TMPDIR");
+    size_t dl;
+    char *tmpl;
+    int fd;
+    if (!dir || !*dir) dir = "/tmp";
+    dl = strlen(dir);
+    while (dl > 1 && dir[dl - 1] == '/') dl--;
+    tmpl = cu_xmalloc(dl + 16);
+    memcpy(tmpl, dir, dl);
+    memcpy(tmpl + dl, "/sortXXXXXX", 12);
+    fd = mkstemp(tmpl);
+    if (fd < 0) {
+        cu_error(0, errno, "cannot create temporary file");
+        free(tmpl);
+        return NULL;
+    }
+    close(fd);
+    return tmpl;
+}
+
+static void clear_lines(struct lines *lines)
+{
+    size_t i;
+    for (i = 0; i < lines->n; i++) free(lines->v[i]);
+    lines->n = 0;
+    cur_mem = 0;
+}
+
+static void cleanup_tmp(void)
+{
+    size_t i;
+    for (i = 0; i < ntmp_files; i++) {
+        unlink(tmp_files[i]);
+        free(tmp_files[i]);
+    }
+    ntmp_files = 0;
+}
+
+static int spill_chunk(struct lines *lines)
+{
+    char *path;
+    FILE *fp;
+    size_t i;
+    if (lines->n == 0) return 0;
+    sort_lines(lines->v, lines->n);
+    path = make_temp_path();
+    if (!path) return -1;
+    fp = fopen(path, "w");
+    if (!fp) {
+        cu_error(0, errno, "%s", path);
+        free(path);
+        return -1;
+    }
+    for (i = 0; i < lines->n; i++) {
+        if (fputs(lines->v[i], fp) == EOF || fputc(zero_term ? '\0' : '\n', fp) == EOF) {
+            cu_error(0, errno, "%s", path);
+            fclose(fp);
+            unlink(path);
+            free(path);
+            return -1;
+        }
+    }
+    if (fclose(fp) != 0) {
+        cu_error(0, errno, "%s", path);
+        unlink(path);
+        free(path);
+        return -1;
+    }
+    remember_tmp(path);
+    clear_lines(lines);
+    return 0;
+}
+
+static int append_line(struct lines *lines, const char *s, size_t len)
+{
+    if (lines->n == lines->cap) {
+        lines->cap = lines->cap ? lines->cap * 2 : 1024;
+        lines->v = cu_xrealloc(lines->v, lines->cap * sizeof *lines->v);
+    }
+    lines->v[lines->n++] = cu_xstrndup(s, len);
+    cur_mem += len + 1;
+    return 0;
+}
+
+static int read_sort_input(const char *path, struct lines *lines)
+{
+    FILE *fp;
+    char *line = NULL;
+    size_t cap = 0;
+    ssize_t len;
+    int is_stdin = (!path || strcmp(path, "-") == 0);
+
+    if (is_stdin) fp = stdin;
+    else {
+        fp = fopen(path, "r");
+        if (!fp) { cu_error(0, errno, "%s", path); return -1; }
+    }
+    while ((len = getdelim(&line, &cap, zero_term ? '\0' : '\n', fp)) >= 0) {
+        if (len > 0 && line[len - 1] == (zero_term ? '\0' : '\n')) line[--len] = '\0';
+        append_line(lines, line, (size_t)len);
+        if (cur_mem >= mem_limit && lines->n > 1) {
+            if (spill_chunk(lines) != 0) {
+                free(line);
+                if (!is_stdin) fclose(fp);
+                return -1;
+            }
+        }
+    }
+    if (ferror(fp)) {
+        cu_error(0, errno, "%s: read error", is_stdin ? "standard input" : path);
+        free(line);
+        if (!is_stdin) fclose(fp);
+        return -1;
+    }
+    free(line);
+    if (!is_stdin) fclose(fp);
+    return 0;
+}
+
+static int merge_temp_files(void)
+{
+    char **files;
+    size_t n = ntmp_files, i;
+    int rc = 0;
+    if (n == 0) return 0;
+    files = cu_xmalloc(n * sizeof *files);
+    for (i = 0; i < n; i++) files[i] = cu_xstrdup(tmp_files[i]);
+    while (n > 64) {
+        size_t nn = 0, j = 0, k;
+        char **next = cu_xmalloc(((n + 63) / 64) * sizeof *next);
+        while (j < n) {
+            size_t cnt = n - j < 64 ? n - j : 64;
+            char *outpath;
+            outpath = make_temp_path();
+            if (!outpath) { rc = 2; break; }
+            rc = merge_streams((int)cnt, files + j, outpath);
+            if (rc != 0) { free(outpath); break; }
+            for (k = j; k < j + cnt; k++) {
+                unlink(files[k]);
+                free(files[k]);
+            }
+            next[nn++] = outpath;
+            j += cnt;
+        }
+        if (rc != 0) {
+            for (k = j; k < n; k++) { unlink(files[k]); free(files[k]); }
+            free(files);
+            files = next;
+            n = nn;
+            for (k = 0; k < n; k++) { unlink(files[k]); free(files[k]); }
+            free(files);
+            cleanup_tmp();
+            return rc;
+        }
+        free(files);
+        files = next;
+        n = nn;
+    }
+    rc = merge_streams((int)n, files, out_path);
+    for (i = 0; i < n; i++) {
+        unlink(files[i]);
+        free(files[i]);
+    }
+    free(files);
+    cleanup_tmp();
+    return rc;
+}
+
+static int write_sorted(struct lines *lines)
+{
+    FILE *out = stdout;
+    int is_stdout = 1, status = 0;
+    size_t i;
+    sort_lines(lines->v, lines->n);
+    if (out_path && strcmp(out_path, "-") != 0) {
+        out = fopen(out_path, "w");
+        if (!out) { cu_error(2, errno, "%s", out_path); return 2; }
+        is_stdout = 0;
+    }
+    for (i = 0; i < lines->n; i++) {
+        if (unique_flag && i > 0 &&
+            whole_line_compare_keyonly(lines->v[i - 1], lines->v[i]) == 0)
+            continue;
+        if (fputs(lines->v[i], out) == EOF || fputc(zero_term ? '\0' : '\n', out) == EOF) {
+            cu_error(0, errno, "write error");
+            status = 2;
+            break;
+        }
+    }
+    if (is_stdout) {
+        if ((fflush(stdout) != 0 || ferror(stdout)) && status == 0) {
+            cu_error(0, errno, "write error");
+            status = 2;
+        }
+    } else if (fclose(out) != 0 && status == 0) {
+        cu_error(0, errno, "%s", out_path);
+        status = 2;
+    }
+    return status;
+}
+
+static int check_file(const char *path)
+{
+    FILE *fp;
+    char *line = NULL, *prev = NULL;
+    size_t cap = 0;
+    ssize_t len;
+    unsigned long long lineno = 0;
+    int is_stdin = (!path || strcmp(path, "-") == 0);
+    if (is_stdin) fp = stdin;
+    else {
+        fp = fopen(path, "r");
+        if (!fp) { cu_error(0, errno, "%s", path); return 2; }
+    }
+    while ((len = getdelim(&line, &cap, zero_term ? '\0' : '\n', fp)) >= 0) {
+        int bad;
+        if (len > 0 && line[len - 1] == (zero_term ? '\0' : '\n')) line[--len] = '\0';
+        lineno++;
+        if (prev) {
+            if (unique_flag)
+                bad = whole_line_compare_keyonly(prev, line) >= 0;
+            else
+                bad = line_compare(prev, line) > 0;
+            if (bad) {
+                if (!check_quiet)
+                    fprintf(stderr, "%s: %s:%llu: disorder: %s\n", cu_prog,
+                            path ? path : "-", lineno, line);
+                free(prev);
+                free(line);
+                if (!is_stdin) fclose(fp);
+                return 1;
+            }
+            free(prev);
+        }
+        prev = cu_xstrdup(line);
+    }
+    free(prev);
+    if (ferror(fp)) {
+        cu_error(0, errno, "%s: read error", is_stdin ? "standard input" : path);
+        free(line);
+        if (!is_stdin) fclose(fp);
+        return 2;
+    }
+    free(line);
+    if (!is_stdin) fclose(fp);
+    return 0;
+}
+
+static int read_files0_list(char ***out, int *outn)
+{
+    FILE *fp = strcmp(files0_from, "-") == 0 ? stdin : fopen(files0_from, "r");
+    char *buf = NULL, **arr = NULL;
+    size_t cap = 0;
+    ssize_t len;
+    int n = 0, capn = 0;
+    if (!fp) { cu_error(0, errno, "%s", files0_from); return -1; }
+    while ((len = getdelim(&buf, &cap, '\0', fp)) >= 0) {
+        if (len > 0 && buf[len - 1] == '\0') len--;
+        if (len == 0) continue;
+        if (n == capn) {
+            capn = capn ? capn * 2 : 8;
+            arr = cu_xrealloc(arr, (size_t)capn * sizeof *arr);
+        }
+        arr[n++] = cu_xstrndup(buf, (size_t)len);
+    }
+    if (ferror(fp)) { cu_error(0, errno, "%s: read error", files0_from); free(buf); if (fp != stdin) fclose(fp); free(arr); return -1; }
+    free(buf);
+    if (fp != stdin) fclose(fp);
+    *out = arr;
+    *outn = n;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int opt, status = 0, i;
     struct lines lines = { NULL, 0, 0 };
     int nfiles;
+    char **file_list = NULL;
+    int files0_alloc = 0;
 
     cu_init(argv[0]);
     setlocale(LC_ALL, "");
-    while ((opt = getopt(argc, argv, "bcCdfik:mno:rt:u")) != -1) {
+    {
+        const char *col = setlocale(LC_COLLATE, NULL);
+        if (col && (strcmp(col, "C") == 0 || strcmp(col, "POSIX") == 0 ||
+                    strcmp(col, "C.UTF-8") == 0 || strcmp(col, "C.utf8") == 0))
+            c_collate = 1;
+    }
+    {
+        const char *ml = getenv("CU_SORT_MEM");
+        long long v;
+        if (ml && cu_parse_ll(ml, &v) == 0 && v > 0)
+            mem_limit = (size_t)v;
+    }
+    while ((opt = getopt(argc, argv, "bcCdfgMhik:mno:rRsS:t:T:uVDzF:B:")) != -1) {
         switch (opt) {
         case 'b': gflags.b = 1; break;
         case 'c': check_flag = 1; break;
@@ -434,8 +874,19 @@ int main(int argc, char **argv)
         case 'k': add_key_spec(optarg); break;
         case 'm': merge_flag = 1; break;
         case 'n': gflags.n = 1; break;
+        case 'g': gflags.g = 1; break;
+        case 'h': gflags.h = 1; break;
+        case 'M': gflags.M = 1; break;
+        case 'R': gflags.R = 1; break;
         case 'o': out_path = optarg; break;
         case 'r': grev = 1; break;
+        case 's': stable_flag = 1; break;
+        case 'z': zero_term = 1; break;
+        case 'D': debug_flag = 1; break;
+        case 'T': temp_dir_opt = optarg; break;
+        case 'S': (void)optarg; break;
+        case 'B': (void)optarg; break;
+        case 'F': files0_from = optarg; break;
         case 't':
             if (strlen(optarg) != 1) {
                 cu_error(2, 0, "field delimiter must be a single character");
@@ -444,14 +895,18 @@ int main(int argc, char **argv)
             delim = (unsigned char)optarg[0];
             break;
         case 'u': unique_flag = 1; break;
+        case 'V': gflags.v = 1; break;
         default: return 2;
         }
     }
+    (void)debug_flag;
+    if (files0_from && argc - optind > 0) {
+        cu_error(2, 0, "extra operand with --files0-from");
+        return 2;
+    }
     if (check_flag && (out_path || argc - optind > 1)) {
-        if (argc - optind > 1 || out_path) {
-            cu_error(2, 0, "-c/-C does not accept -o or multiple files");
-            return 2;
-        }
+        cu_error(2, 0, "-c/-C does not accept -o or multiple files");
+        return 2;
     }
     if (nspecs > 0) {
         keys = cu_xcalloc(nspecs, sizeof *keys);
@@ -463,16 +918,27 @@ int main(int argc, char **argv)
             nkeys++;
         }
     }
-    nfiles = argc - optind;
+    if (files0_from) {
+        if (read_files0_list(&file_list, &nfiles) != 0) {
+            for (i = 0; i < (int)nspecs; i++) free(key_specs[i]);
+            free(key_specs);
+            free(keys);
+            return 2;
+        }
+        files0_alloc = 1;
+    } else {
+        nfiles = argc - optind;
+        file_list = argv + optind;
+    }
     if (merge_flag && !check_flag) {
         int can_stream = 1;
         if (out_path && strcmp(out_path, "-") != 0) {
-            for (i = optind; i < argc; i++) {
-                if (strcmp(argv[i], out_path) == 0) { can_stream = 0; break; }
+            for (i = 0; i < nfiles; i++) {
+                if (strcmp(file_list[i], out_path) == 0) { can_stream = 0; break; }
             }
         }
         if (can_stream) {
-            int rc = merge_streams(nfiles, argv + optind, out_path);
+            int rc = merge_streams(nfiles, file_list, out_path);
             for (i = 0; i < (int)nspecs; i++) free(key_specs[i]);
             free(key_specs);
             free(keys);
@@ -480,58 +946,35 @@ int main(int argc, char **argv)
         }
     }
     if (check_flag) {
-        const char *path = nfiles > 0 ? argv[optind] : NULL;
-        if (read_lines(path, &lines) != 0) return 2;
-        for (i = 1; i < (int)lines.n; i++) {
-            int bad;
-            if (unique_flag)
-                bad = whole_line_compare_keyonly(lines.v[i - 1], lines.v[i]) >= 0;
-            else
-                bad = line_compare(lines.v[i - 1], lines.v[i]) > 0;
-            if (bad) {
-                if (!check_quiet)
-                    fprintf(stderr, "%s: %s:%d: disorder: %s\n", cu_prog,
-                            path ? path : "-", i + 1, lines.v[i]);
-                for (i = 0; i < (int)lines.n; i++) free(lines.v[i]);
-                free(lines.v);
-                return 1;
-            }
-        }
-        for (i = 0; i < (int)lines.n; i++) free(lines.v[i]);
-        free(lines.v);
-        return 0;
+        const char *path = nfiles > 0 ? file_list[0] : NULL;
+        status = check_file(path);
+        for (i = 0; i < (int)nspecs; i++) free(key_specs[i]);
+        free(key_specs);
+        free(keys);
+        return status;
     }
     if (nfiles == 0) {
-        if (read_lines(NULL, &lines) != 0) return 2;
+        if (read_sort_input(NULL, &lines) != 0) status = 2;
     } else {
-        for (i = optind; i < argc; i++) {
-            if (read_lines(argv[i], &lines) != 0) status = 2;
+        for (i = 0; i < nfiles; i++) {
+            if (read_sort_input(file_list[i], &lines) != 0) status = 2;
         }
     }
-    if (lines.n > 0) qsort(lines.v, lines.n, sizeof *lines.v, qcmp);
-    {
-        FILE *out = stdout;
-        int is_stdout = 1;
-        if (out_path && strcmp(out_path, "-") != 0) {
-            out = fopen(out_path, "w");
-            if (!out) { cu_error(2, errno, "%s", out_path); return 2; }
-            is_stdout = 0;
-        }
-        for (i = 0; i < (int)lines.n; i++) {
-            if (unique_flag && i > 0 &&
-                whole_line_compare_keyonly(lines.v[i - 1], lines.v[i]) == 0)
-                continue;
-            fputs(lines.v[i], out);
-            fputc('\n', out);
-        }
-        if (is_stdout) {
-            if ((fflush(stdout) != 0 || ferror(stdout))) { cu_error(0, errno, "write error"); status = 2; }
-        } else if (fclose(out) != 0) {
-            cu_error(0, errno, "%s", out_path);
-            status = 2;
-        }
+    if (files0_alloc) {
+        for (i = 0; i < nfiles; i++) free(file_list[i]);
+        free(file_list);
     }
-    for (i = 0; i < (int)lines.n; i++) free(lines.v[i]);
+    if (status == 0) {
+        if (ntmp_files > 0) {
+            if (spill_chunk(&lines) != 0) status = 2;
+            else status = merge_temp_files();
+        } else {
+            status = write_sorted(&lines);
+        }
+    } else {
+        cleanup_tmp();
+    }
+    clear_lines(&lines);
     free(lines.v);
     for (i = 0; i < (int)nspecs; i++) free(key_specs[i]);
     free(key_specs);

@@ -149,14 +149,14 @@ static char *fmt_alloc(const char *fmt, long double v)
 
 static void emit_char(char c, long long width, int left)
 {
-    long long len = c ? 1 : 0;
+    long long len = 1;
     long long pad = width > len ? width - len : 0;
     if (left) {
-        if (c) out_mem(&c, 1);
+        out_mem(&c, 1);
         out_fill(' ', pad);
     } else {
         out_fill(' ', pad);
-        if (c) out_mem(&c, 1);
+        out_mem(&c, 1);
     }
 }
 

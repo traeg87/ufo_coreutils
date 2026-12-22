@@ -1,0 +1,14 @@
+.TH BASE64 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+base64 \- base64 encode or decode data
+.SH SYNOPSIS
+.B base64 [-d] [-i] [-w cols] [file]
+.SH DESCRIPTION
+Encode or decode FILE, or standard input, to standard output using the RFC 4648 base64 alphabet.
+.PP
+\fBOptions and operands:\fR -d/--decode decode data; -i/--ignore-garbage ignore non-alphabet bytes when decoding; -w/--wrap=COLS wrap encoded lines at COLS characters (default 76; 0 disables wrapping). One optional file; - means standard input.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/base64.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR base32 (1),
+.BR basenc (1)

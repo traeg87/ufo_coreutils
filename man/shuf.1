@@ -1,0 +1,13 @@
+.TH SHUF 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+shuf - generate random permutations
+.SH SYNOPSIS
+.B shuf [-e] [-i lo-hi] [-n count] [-o file] [--random-source=file] [-r] [-z] [file]
+.SH DESCRIPTION
+Write a random permutation of input lines to standard output. With no file, or when file is -, read standard input. The -e form uses arguments as input lines; the -i form uses decimal numbers lo through hi.
+.PP
+Options and operands: -e/--echo, -i/--input-range=LO-HI, -n/--head-count=COUNT, -o/--output=FILE, --random-source=FILE, -r/--repeat, -z/--zero-terminated, --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/shuf.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR sort (1)

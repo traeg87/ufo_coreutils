@@ -1,0 +1,13 @@
+.TH COLRM 1 "December 22, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+colrm \- remove columns from a line
+.SH SYNOPSIS
+.B colrm [start [end]]
+.SH DESCRIPTION
+Remove one or more columns from each line of standard input. Columns are numbered from 1. If end is omitted, remove from start to the end of the line.
+.PP
+Operands: start, end (decimal positive integers). --help, --version.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/colrm.md for the white-room specification and limits.
+.SH SEE ALSO
+.BR coreutils (1)

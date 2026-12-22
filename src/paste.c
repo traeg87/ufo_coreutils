@@ -63,10 +63,10 @@ static void put_delim(const struct delim_list *d, size_t *idx)
     (*idx)++;
 }
 
-static int read_line(struct input *in)
+static int read_line(struct input *in, char term)
 {
     if (in->eof) return 0;
-    in->len = getline(&in->line, &in->cap, in->fp);
+    in->len = getdelim(&in->line, &in->cap, term, in->fp);
     if (in->len < 0) {
         if (ferror(in->fp)) {
             cu_error(0, errno, "%s: read error", in->name);
@@ -75,7 +75,7 @@ static int read_line(struct input *in)
         in->eof = 1;
         return 0;
     }
-    if (in->len > 0 && in->line[in->len - 1] == '\n') {
+    if (in->len > 0 && in->line[in->len - 1] == term) {
         in->len--;
         in->line[in->len] = '\0';
     }
@@ -100,20 +100,23 @@ static int open_input(struct input *in, const char *path)
 
 int main(int argc, char **argv)
 {
-    int opt, serial = 0, status = 0, i;
+    int opt, serial = 0, status = 0, i, zero = 0;
+    char term;
     size_t nfiles;
     struct delim_list delims = { NULL, 0, 0 };
     const char *dlist = "\t";
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "d:s")) != -1) {
+    while ((opt = getopt(argc, argv, "d:sz")) != -1) {
         switch (opt) {
         case 'd': dlist = optarg; break;
         case 's': serial = 1; break;
+        case 'z': zero = 1; break;
         default: return 2;
         }
     }
     parse_delims(dlist, &delims);
+    term = zero ? '\0' : '\n';
     nfiles = (size_t)(argc - optind);
     if (nfiles == 0) {
         static char *stdin_args[] = { "-", NULL };
@@ -128,13 +131,13 @@ int main(int argc, char **argv)
             size_t didx = 0;
             int any = 0, first = 1;
             if (open_input(&in, argv[i]) != 0) { status = 1; continue; }
-            while (read_line(&in)) {
+            while (read_line(&in, term)) {
                 if (!first) put_delim(&delims, &didx);
                 fwrite(in.line, 1, (size_t)in.len, stdout);
                 first = 0;
                 any = 1;
             }
-            if (any) putchar('\n');
+            if (any) putchar(term);
             if (!in.ok) status = 1;
             if (in.fp != stdin) fclose(in.fp);
             free(in.line);
@@ -151,7 +154,7 @@ int main(int argc, char **argv)
             size_t didx = 0;
             for (i = 0; i < (int)nfiles; i++) {
                 if (open_ok[i]) {
-                    if (read_line(&ins[i])) have_any = 1;
+                    if (read_line(&ins[i], term)) have_any = 1;
                 }
             }
             if (!have_any) break;
@@ -160,7 +163,7 @@ int main(int argc, char **argv)
                 if (open_ok[i] && !ins[i].eof && ins[i].len >= 0 && ins[i].line)
                     fwrite(ins[i].line, 1, (size_t)ins[i].len, stdout);
             }
-            putchar('\n');
+            putchar(term);
         }
         for (i = 0; i < (int)nfiles; i++) {
             if (open_ok[i] && !ins[i].ok) status = 1;

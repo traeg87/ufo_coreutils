@@ -1,0 +1,14 @@
+.TH BASE32 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+base32 \- base32 encode or decode data
+.SH SYNOPSIS
+.B base32 [-d] [-i] [-w cols] [file]
+.SH DESCRIPTION
+Encode or decode FILE, or standard input, to standard output using the RFC 4648 base32 alphabet.
+.PP
+\fBOptions and operands:\fR -d/--decode decode data; -i/--ignore-garbage ignore non-alphabet bytes when decoding; -w/--wrap=COLS wrap encoded lines at COLS characters (default 76; 0 disables wrapping). One optional file; - means standard input.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/base32.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR base64 (1),
+.BR basenc (1)

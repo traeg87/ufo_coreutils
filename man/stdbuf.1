@@ -1,0 +1,13 @@
+.TH STDBUF 1 "December 21, 2026" "ufo_coreutils 1.0" "User Commands"
+.SH NAME
+stdbuf \- run a command with modified buffering
+.SH SYNOPSIS
+.B stdbuf [option]... command [arg]...
+.SH DESCRIPTION
+run a command with modified buffering. This utility is common to GNU coreutils and the FreeBSD base system.
+.PP
+\fBOptions and operands:\fR -i, -o, -e modes L, 0, or a byte size; attached forms -oL, --output=MODE.
+.PP
+Diagnostics are written to standard error, prefixed with the invoked command name. See docs/extra/stdbuf.md for the white-room specification and black-room triage notes.
+.SH SEE ALSO
+.BR stdbuf (1)

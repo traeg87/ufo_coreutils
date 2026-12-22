@@ -5,6 +5,8 @@
 #include <string.h>
 #include <unistd.h>
 
+static int verbose_flag;
+
 static int make_one(const char *path, int parents, int have_mode, mode_t mode)
 {
     if (!parents) {
@@ -16,6 +18,7 @@ static int make_one(const char *path, int parents, int have_mode, mode_t mode)
             cu_error(0, errno, "cannot set mode of '%s'", path);
             return -1;
         }
+        if (verbose_flag) printf("mkdir: created directory '%s'\n", path);
         return 0;
     }
     {
@@ -45,11 +48,14 @@ static int make_one(const char *path, int parents, int have_mode, mode_t mode)
                             rc = -1;
                             break;
                         }
-                    } else if (last && have_mode) {
-                        if (chmod(p, mode) != 0) {
-                            cu_error(0, errno, "cannot set mode of '%s'", path);
-                            rc = -1;
-                            break;
+                    } else {
+                        if (verbose_flag) printf("mkdir: created directory '%s'\n", p);
+                        if (last && have_mode) {
+                            if (chmod(p, mode) != 0) {
+                                cu_error(0, errno, "cannot set mode of '%s'", path);
+                                rc = -1;
+                                break;
+                            }
                         }
                     }
                 }
@@ -68,8 +74,10 @@ int main(int argc, char **argv)
     int i;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "m:p")) != -1) {
+    while ((opt = getopt(argc, argv, "m:pvZ::")) != -1) {
         switch (opt) {
+        case 'Z': (void)optarg; break;
+        case 'v': verbose_flag = 1; break;
         case 'm':
             if (cu_parse_mode(optarg, 0777, 0, &mode) != 0) {
                 cu_error(2, 0, "invalid mode '%s'", optarg);

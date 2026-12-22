@@ -77,9 +77,20 @@ static void send_sig(pid_t pid, int sig, int only_child)
     else kill(-pid, sig);
 }
 
+static const char *sig_label(int sig, char *buf, size_t cap)
+{
+    if (sig == SIGTERM) return "TERM";
+    if (sig == SIGKILL) return "KILL";
+    if (sig == SIGHUP) return "HUP";
+    if (sig == SIGINT) return "INT";
+    if (sig == SIGQUIT) return "QUIT";
+    snprintf(buf, cap, "%d", sig);
+    return buf;
+}
+
 int main(int argc, char **argv)
 {
-    int opt, only_child = 0, preserve = 0, sig = SIGTERM;
+    int opt, only_child = 0, preserve = 0, sig = SIGTERM, verbose = 0;
     int have_kill = 0, status = 0, timed_out = 0;
     struct timespec dur = { 0, 0 }, kill_after = { 0, 0 };
     int idx;
@@ -92,9 +103,10 @@ int main(int argc, char **argv)
     struct sigaction sa;
 
     cu_init(argv[0]);
-    while ((opt = getopt(argc, argv, "+fk:ps:")) != -1) {
+    while ((opt = getopt(argc, argv, "+fk:ps:v")) != -1) {
         switch (opt) {
         case 'f': only_child = 1; break;
+        case 'v': verbose = 1; break;
         case 'k':
             if (parse_duration(optarg, &kill_after) != 0) {
                 cu_error(2, 0, "invalid duration '%s'", optarg);
@@ -189,6 +201,11 @@ int main(int argc, char **argv)
             if ((dur.tv_sec != 0 || dur.tv_nsec != 0) && !sent_first && ts_le(&deadline, &now)) {
                 timed_out = 1;
                 sent_first = 1;
+                if (verbose) {
+                    char sb[32];
+                    fprintf(stderr, "%s: sending signal %s to command ‘%s’\n",
+                            cu_prog, sig_label(sig, sb, sizeof sb), argv[idx + 1]);
+                }
                 send_sig(pid, sig, only_child);
                 send_sig(pid, SIGCONT, only_child);
                 if (have_kill) {
@@ -198,6 +215,11 @@ int main(int argc, char **argv)
             }
             if (sent_first && have_kill && !sent_kill && ts_le(&kill_deadline, &now)) {
                 sent_kill = 1;
+                if (verbose) {
+                    char sb[32];
+                    fprintf(stderr, "%s: sending signal %s to command ‘%s’\n",
+                            cu_prog, sig_label(SIGKILL, sb, sizeof sb), argv[idx + 1]);
+                }
                 send_sig(pid, SIGKILL, only_child);
             }
         }

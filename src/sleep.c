@@ -1,6 +1,7 @@
 #include "cu.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -32,6 +33,10 @@ int main(int argc, char **argv)
         whole = (long long)secs;
         if (secs > 1e15L) {
             cu_error(0, 0, "invalid time interval '%s'", argv[i]);
+            return 1;
+        }
+        if ((long double)total.tv_sec + secs > 9.0e18L) {
+            cu_error(0, 0, "time interval overflow");
             return 1;
         }
         total.tv_sec += (time_t)whole;

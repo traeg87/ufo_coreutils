@@ -1,4 +1,10 @@
 /build/
+/build32/
+/build32-bsd/
+/build32-glibc/
+/build32-san/
+/build-fat/
+/.toolchains/
 /config.mk
 *.o
 *.a
